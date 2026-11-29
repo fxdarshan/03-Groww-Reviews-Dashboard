@@ -1,0 +1,30 @@
+# Groww Reviews Dashboard — Project Context
+
+The full brief is in [Docs/problem-statement.md](Docs/problem-statement.md) and is imported below. It is the source of truth for scope; read it before designing or changing anything.
+
+@Docs/problem-statement.md
+
+## What this project is
+
+A pipeline that turns public app-store reviews of **Groww** (Play Store id `com.nextbillion.groww`, plus the App Store listing) into a **weekly one-page pulse** for Product/Growth, Support and Leadership, published to **Google Docs** with a **Gmail draft** pointing to it.
+
+Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → write the weekly note → create/update the Google Doc → create a Gmail draft to self/alias.
+
+## Hard rules (check every change against these)
+
+- **Public reviews only.** Use public review exports; no scraping behind store logins, no ToS-violating automation.
+- **≤ 5 themes** in clustering; the pulse shows the **top 3**.
+- **Pulse content:** top 3 themes, exactly 3 **verbatim** user quotes (never paraphrased or invented), 3 concrete action ideas grounded in the themes.
+- **≤ 250 words** for the note; keep it scannable.
+- **No PII anywhere** — no usernames, emails, device IDs or other reviewer identifiers in data files, docs, emails, logs or commits. Strip these at import time.
+- **MCP-first integrations.** Google Docs and Gmail go through MCP servers/connectors, not a hand-built OAuth + REST client.
+- **Draft, don't send.** The Gmail step creates a draft only.
+
+## Repo layout
+
+- `Docs/` — project documents (`problem-statement.md`).
+- `graft/` — local tool cache, git-ignored; don't commit it.
+
+## Repository
+
+GitHub: https://github.com/fxdarshan/03-Groww-Reviews-Dashboard (branch `main`).
