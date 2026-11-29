@@ -4,6 +4,8 @@ The full brief is in [Docs/problem-statement.md](Docs/problem-statement.md) and 
 
 @Docs/problem-statement.md
 
+The technical design (components, data model, LLM stages, MCP publishing, privacy layers, open decisions) is in [Docs/architecture.md](Docs/architecture.md). Read it before implementing a component, and keep it updated when the design changes.
+
 ## What this project is
 
 A pipeline that turns public app-store reviews of **Groww** (Play Store id `com.nextbillion.groww`, plus the App Store listing) into a **weekly one-page pulse** for Product/Growth, Support and Leadership, published to **Google Docs** with a **Gmail draft** pointing to it.
@@ -22,7 +24,7 @@ Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → wr
 
 ## Repo layout
 
-- `Docs/` — project documents (`problem-statement.md`).
+- `Docs/` — project documents (`problem-statement.md`, `architecture.md`).
 - `graft/` — local tool cache, git-ignored; don't commit it.
 
 ## Repository
