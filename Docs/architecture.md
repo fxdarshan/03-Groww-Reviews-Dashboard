@@ -2,7 +2,9 @@
 
 > Source brief: [problem-statement.md](problem-statement.md). This document describes **how** we build it. Where this file and the brief disagree, the brief wins and this file gets updated.
 
-**Status:** Draft v1 · **Last updated:** 2026-11-29
+**Status:** Draft v1 · **Last updated:** 2026-11-30
+
+> **Scope:** v1 uses **Google Play Store reviews only**. Apple App Store reviews are deferred (see §5.1).
 
 ---
 
@@ -10,7 +12,7 @@
 
 ### Goals
 
-1. Import public Groww reviews from the **Google Play Store** and the **Apple App Store** covering the last **8–12 weeks**.
+1. Import public Groww reviews from the **Google Play Store** covering the last **8–12 weeks**.
 2. Group them into **at most 5 themes** using a stable taxonomy.
 3. Every week, produce a **one-page pulse of 250 words or fewer** with the **top 3 themes**, **3 verbatim user quotes** and **3 action ideas**.
 4. Publish the pulse to **Google Docs** and create a **Gmail draft** to self or an alias, **through MCP servers only**.
@@ -18,6 +20,7 @@
 
 ### Non-goals (v1)
 
+- Apple App Store reviews. Deferred; the adapter interface (§5) leaves room to add them later.
 - Sending email. The pipeline only creates **drafts**.
 - Scraping behind logins, or any automation that breaks store ToS.
 - Writing our own Google OAuth or REST client. Auth belongs to the MCP server.
@@ -30,8 +33,7 @@
 
 ```mermaid
 flowchart LR
-    subgraph Sources["Public review sources"]
-        A1[Apple App Store<br/>public RSS feed]
+    subgraph Sources["Public review source"]
         A2[Google Play<br/>public export / file drop]
     end
 
@@ -51,7 +53,6 @@ flowchart LR
         G[Gmail MCP<br/>create draft]
     end
 
-    A1 --> I
     A2 --> I
     V -->|pass| D
     D -->|doc URL| G
@@ -80,7 +81,6 @@ The design rests on three principles:
 | Bulk classification | **Message Batches API** | Weekly and not latency-sensitive; roughly 50% cheaper |
 | MCP client | Official `mcp` Python SDK (stdio or streamable HTTP) | MCP-first integration as the brief requires |
 | Storage | **SQLite** (`data/pulse.db`) | Zero-ops, a single file, git-ignored |
-| HTTP (public feeds) | `httpx` | Only for the public Apple RSS feed; no credentials |
 | Config | TOML + YAML in `config/` | Human-editable taxonomy and settings |
 | CLI | `typer` | One command per stage, plus `run` for the whole pipeline |
 | Tests | `pytest` and a stub MCP server built with the `mcp` SDK | Publishing can be tested without touching Google |
@@ -104,7 +104,6 @@ The design rests on three principles:
 │   ├── config.py
 │   ├── ingest/
 │   │   ├── base.py                # SourceAdapter protocol
-│   │   ├── apple_rss.py           # App Store public RSS feed
 │   │   └── file_import.py         # CSV/JSON public export drop (Play Store default)
 │   ├── privacy/
 │   │   ├── allowlist.py           # field allowlist applied at the adapter boundary
@@ -142,20 +141,15 @@ All sources implement one interface:
 
 ```python
 class SourceAdapter(Protocol):
-    store: Literal["play", "app_store"]
+    store: Literal["play"]   # "app_store" can be added when App Store support returns
     def fetch(self, since: date, until: date) -> Iterable[RawReview]: ...
 ```
 
 `RawReview` exists only in memory. The privacy layer (§6) turns it into a `Review` before anything touches disk.
 
-### 5.1 Apple App Store: public RSS feed
+### 5.1 Apple App Store: deferred
 
-- Apple publishes a public customer-reviews feed per app and country, in JSON, sorted by most recent:
-  `https://itunes.apple.com/in/rss/customerreviews/page={n}/id={APP_STORE_ID}/sortby=mostrecent/json`
-- It needs no login or key, and it is an official public surface.
-- The feed is paginated (about 10 pages of about 50 reviews). We fetch pages until we pass the `since` date or run out of pages.
-- Fields used: rating, title, content, updated date, app version. We drop author name and author URI at the boundary.
-- `APP_STORE_ID` goes in `config/settings.toml`. **Confirm it from Groww's App Store listing URL.** Confirm the exact feed shape during M1 (§13).
+App Store reviews are **out of scope for v1**. Nothing in the pipeline depends on them. If they come back later, add an `app_store` adapter behind the same `SourceAdapter` interface (Apple's public customer-reviews feed is the likely source) and extend the `store` values in §7. No other stage needs to change.
 
 ### 5.2 Google Play Store: public export
 
@@ -210,7 +204,7 @@ Redaction patterns, tuned for Indian fintech reviews:
 ```sql
 CREATE TABLE reviews (
   review_key   TEXT PRIMARY KEY,            -- salted hash, not the store id
-  store        TEXT NOT NULL CHECK (store IN ('play','app_store')),
+  store        TEXT NOT NULL CHECK (store IN ('play')),  -- v1: Play Store only
   rating       INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
   title        TEXT,                         -- scrubbed
   text         TEXT NOT NULL,                -- scrubbed
@@ -258,7 +252,7 @@ CREATE TABLE runs (
 
 ### 8.1 Theme discovery (run once, then rarely)
 
-- **Input:** a stratified sample of about 400 scrubbed reviews from the 12-week corpus, balanced by store and star rating.
+- **Input:** a stratified sample of about 400 scrubbed reviews from the 12-week corpus, balanced by star rating.
 - **LLM call:** `claude-opus-5-5`, effort `high`, structured output:
   `{ themes: [{ theme_id, name, description, inclusion_rules, example_review_keys[] }] }` with `maxItems: 5`.
 - **Human gate:** the result goes to `config/themes.yaml` as a **proposal**. Someone reviews and edits it, then runs `pulse themes approve`, which freezes it as `taxonomy_ver = N`.
@@ -349,7 +343,7 @@ The renderer fills this skeleton. Only the italic parts come from the model.
 
 ```
 Groww Review Pulse — 2026-W48 (24–30 Nov 2026)
-412 reviews (Play 371 · App Store 41) · Avg ★3.6 (▼0.2 WoW)
+412 Play Store reviews · Avg ★3.6 (▼0.2 WoW)
 
 Top themes
 1. Withdrawals & UPI — 31% (▲6 pts) · ★2.4
@@ -361,7 +355,7 @@ Top themes
 
 What users said
 • "<verbatim excerpt>" — ★1, Play Store
-• "<verbatim excerpt>" — ★2, App Store
+• "<verbatim excerpt>" — ★2, Play Store
 • "<verbatim excerpt>" — ★4, Play Store
 
 Action ideas
@@ -454,7 +448,7 @@ Every **Monday at 09:00 IST** for the previous week, using Windows Task Schedule
 {
   "iso_week": "2026-W48",
   "window": { "from": "2026-11-23", "to": "2026-11-29" },
-  "counts": { "play": 0, "app_store": 0, "classified": 0, "unassigned": 0 },
+  "counts": { "play": 0, "classified": 0, "unassigned": 0 },
   "taxonomy_ver": 1,
   "top_themes": ["...", "...", "..."],
   "quote_review_keys": ["...", "...", "..."],
@@ -470,7 +464,7 @@ Every **Monday at 09:00 IST** for the previous week, using Windows Task Schedule
 
 | Failure | Behaviour |
 | --- | --- |
-| A source is unreachable | Continue with the other source. The pulse notes "App Store data unavailable this week". Fail if **both** sources are empty. |
+| No Play Store reviews for the window (missing or empty import) | Fail the run before any LLM call, with a clear message about which import is missing. |
 | LLM rate limit or 5xx | SDK retries, then the stage retries. Batches are resumable by batch id. |
 | LLM refusal | Server-side fallback. If it still fails, those reviews stay unassigned. |
 | Validation fails after retries | Status `failed`, nothing published, note saved to `out/` for review. |
@@ -521,7 +515,7 @@ Every **Monday at 09:00 IST** for the previous week, using Windows Task Schedule
 | Brief requirement | Where it's met |
 | --- | --- |
 | Reviews from the last 8–12 weeks (rating, title, text, date) | §5 ingestion, 12-week rolling corpus |
-| Public exports only, no ToS-violating automation | §5.1 public RSS, §5.2 file import by default, public reader off by default |
+| Public exports only, no ToS-violating automation | §5.2 file import by default, public reader off by default |
 | At most 5 themes | §8.1 discovery with `maxItems: 5` and a human gate |
 | Top 3 themes in the note | §8.3 ranking, §8.6 structure check |
 | 3 real, verbatim quotes | §8.4 candidates, §8.6 verbatim validator |
@@ -546,4 +540,4 @@ Every **Monday at 09:00 IST** for the previous week, using Windows Task Schedule
 | 4 | One doc per week, or one living doc | One doc per week |
 | 5 | Draft recipient | A personal alias, set in `settings.toml` and never committed if personal |
 | 6 | Hindi and Hinglish reviews | Classify all of them. Quotes in v1 are English or readable Hinglish only, kept verbatim and never translated. |
-| 7 | Groww's App Store id | Read from the public App Store listing URL in M1 |
+| 7 | When to add App Store reviews | Deferred; revisit after M5 (§5.1) |

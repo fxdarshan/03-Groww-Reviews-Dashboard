@@ -8,7 +8,7 @@ The technical design (components, data model, LLM stages, MCP publishing, privac
 
 ## What this project is
 
-A pipeline that turns public app-store reviews of **Groww** (Play Store id `com.nextbillion.groww`, plus the App Store listing) into a **weekly one-page pulse** for Product/Growth, Support and Leadership, published to **Google Docs** with a **Gmail draft** pointing to it.
+A pipeline that turns public app-store reviews of **Groww** (Play Store id `com.nextbillion.groww`; App Store reviews are out of scope for now) into a **weekly one-page pulse** for Product/Growth, Support and Leadership, published to **Google Docs** with a **Gmail draft** pointing to it.
 
 Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → write the weekly note → create/update the Google Doc → create a Gmail draft to self/alias.
 

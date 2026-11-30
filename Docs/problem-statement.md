@@ -6,8 +6,9 @@ The goal is to turn raw mobile-store feedback into a **weekly pulse** your team 
 
 ## End-to-End Flow (what "done" looks like)
 
-1. Pull recent App Store and Play Store reviews for your product (within the rules below).
+1. Pull recent Play Store reviews for your product (within the rules below).
    - Play Store: https://play.google.com/store/apps/details?id=com.nextbillion.groww&hl=en_IN
+   - **Scope note:** Apple App Store reviews are out of scope for now; v1 uses Play Store reviews only.
 2. Cluster them into a small set of themes and distill a one-page weekly note.
 3. Put that note where stakeholders can read it (Google Docs).
 4. Create a draft email to yourself (or an alias) that contains or links to that pulse (Gmail).
