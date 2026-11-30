@@ -80,7 +80,8 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
 ### Tasks
 
 1. **Models** (`store/models.py`): `RawReview` (in memory only) and `Review`, `Theme`, `Assignment` and `Run` as Pydantic models.
-2. **Database** (`store/db.py`): the schema from architecture §7, a versioned migration using `PRAGMA user_version`, and upsert by `review_key`.
+2. **Database** (`store/db.py`): the schema from architecture §7 (including `text_hash`, `meta` and `jobs`), a versioned migration using `PRAGMA user_version` with a backup before each migration, and upsert by `review_key`. When an upsert changes `text_hash`, delete that review's assignments.
+2a. **Salt guard:** save the salt fingerprint to `meta` on first ingest, and refuse to run when the salt is missing or doesn't match.
 3. **Field allowlist** (`privacy/allowlist.py`): turn `RawReview` into a dict with only the allowlisted fields. Unknown or identity columns are dropped.
 4. **Text scrub** (`privacy/scrub.py`): the regex patterns from architecture §6, applied to `title` and `text`. Set `was_redacted` when anything is redacted. Expose a `lint(text) -> list[Hit]` function for reuse in Phase 3.
 5. **File import adapter** (`ingest/file_import.py`):
@@ -126,13 +127,14 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
    - Draw a stratified sample of about 400 reviews, balanced by star rating.
    - Use effort `high`, with a schema capped at `maxItems: 5`.
    - Write the result to `config/themes.proposed.yaml`.
-4. **Human gate** (`pulse themes approve` and `pulse themes show`): a person edits the proposal. `approve` validates it (5 or fewer themes, unique ids, non-empty descriptions), writes `config/themes.yaml`, and inserts the themes with a new `taxonomy_ver`.
+4. **Human gate** (`pulse themes approve` and `pulse themes show`): a person edits the proposal. `approve` validates it (3–5 themes, unique ids, non-empty descriptions), writes `config/themes.yaml`, and inserts the themes with a new `taxonomy_ver`.
 5. **Classification** (`analyze/classify.py`, `pulse classify`):
    - Process only reviews with no assignment for the current `taxonomy_ver`.
    - Under about 200 reviews, use synchronous calls. Otherwise use the **Message Batches API**, about 50 reviews per request.
    - Keep the system prompt and taxonomy as a stable cached prefix.
    - Guards: unknown `theme_id` becomes `null`, stray `review_key` values are dropped, and results are matched by `custom_id`.
-   - Save pending batch ids so a crashed run can resume. This needs a small `jobs` table; add it to architecture §7 when it's implemented.
+   - Save each batch to the `jobs` table (architecture §7) before waiting on it, so a crashed run can resume.
+   - Stop before any LLM call when more than `max_reviews_per_run` reviews need classifying, unless `--allow-large` is passed.
    - Warn when more than 20% of the reporting week is unassigned.
 6. **Eval set** (`tests/eval/classify_labeled.csv`, `pulse eval classify`): about 100 synthetic or hand-labeled scrubbed reviews. The command reports accuracy, unassigned rate and a per-theme confusion table.
 
@@ -140,11 +142,11 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
 
 - Unit tests use **recorded** LLM responses, so CI never calls the API.
 - Guard tests: an invented theme id, a missing key, and results returned out of order.
-- `approve` rejects a taxonomy with 6 themes or duplicate ids.
+- `approve` rejects a taxonomy with 2 or 6 themes, or with duplicate ids.
 
 ### Exit criteria (M2)
 
-- `config/themes.yaml` is approved, with 5 or fewer themes.
+- `config/themes.yaml` is approved, with 3–5 themes.
 - At least 80% of reviews in the 12-week window are assigned.
 - The eval baseline is recorded in `Docs/` or the README (accuracy, unassigned rate). Aim for at least 85% agreement on the labeled set, then tune prompts if it's lower.
 - Re-running `pulse classify` makes no new LLM calls for reviews that are already assigned.
@@ -158,15 +160,16 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
 
 ### Tasks
 
-1. **Ranking** (`analyze/rank.py`): for each theme, compute `count_W`, `share_W`, `avg_rating_W`, `negative_share_W`, `delta_wow` and a 4-week trend. Pick the top 3 by count, breaking ties by lower average rating. If the week has fewer than 30 reviews, fall back to a 2-week window and flag it.
-2. **Quote candidates** (`compose/quotes.py`): up to 8 for each top theme, using the rules in architecture §8.4 (40–300 characters, unredacted first, English or Hinglish, no near-duplicates, a spread of ratings).
+1. **Ranking** (`analyze/rank.py`): for each theme, compute `count_W`, `share_W`, `avg_rating_W`, `negative_share_W`, `delta_wow` and a 4-week trend. Pick the top 3 by count, breaking ties by lower average rating and then by `theme_id`. Apply the not-enough-data fallbacks from architecture §8.3 (2 weeks, then 4 weeks, then fail with "insufficient data") and flag any widened window.
+2. **Quote candidates** (`compose/quotes.py`): up to 8 for each top theme, using the rules in architecture §8.4 (40–300 characters, unredacted first, English or Hinglish, no near-duplicates, no personal names, profanity or instruction-like text, a spread of ratings), plus the relaxation order when fewer than 3 qualify.
 3. **Composition** (`compose/note.py`, prompt `compose-v1`): effort `high`, with a structured output of 3 themes, 3 quotes (`review_key` plus `excerpt`) and 3 actions (each with a `theme_id`).
-4. **Renderer:** code fills the fixed template from architecture §9 and writes `pulse.md` and `pulse.html`. Counts, ratings, arrows and attributions come from data, never from the model.
+4. **Renderer:** code fills the fixed template from architecture §9 and writes `pulse.md` and `pulse.html`. Counts, ratings, arrows and attributions come from data, never from the model. Quotes are printed from the stored review span, not the model's string, and all model text is escaped.
 5. **Validators** (`compose/validate.py`):
    - Structure: exactly 3 of each, themes in the top 3, and each action tied to one of them.
-   - Verbatim: the whitespace-normalized excerpt is a substring of the stored text.
+   - Verbatim: after NFC, whitespace and quote-character normalization, the excerpt is a substring of the stored text on word boundaries.
    - Attribution: store and rating only.
-   - Word count: 250 or fewer, counting whitespace-separated tokens of the rendered body, title line excluded.
+   - Word count: 250 or fewer, counting whitespace-separated tokens of the rendered body. Symbol-only tokens and the title line don't count.
+   - Model text: no digits or `%`, English only, and no likely personal names.
    - PII lint, reusing the Phase 1 `lint`.
 6. **Retry loop:** if a validator fails, send the specific errors back to the model, up to 2 retries. After that, mark the run `failed` and keep the draft in `out/` for inspection.
 7. **Commands:** `pulse compose --week` writes `pulse.md`, `pulse.html` and `manifest.json`, and adds a row to `runs`. `pulse run --until validate` chains ingest, classify and compose.
@@ -211,7 +214,7 @@ Tune the `compose` prompt and bump its version if not.
    - Reject any mapping that points at a send-type tool.
 4. **Docs publisher** (`publish/docs.py`): create the week's doc (`Groww Review Pulse — <week>`), or update it if the manifest already has a `doc_id`. Save the `doc_id` and URL to the manifest.
 5. **Gmail publisher** (`publish/gmail.py`): create a draft to the configured alias, with the subject from architecture §10.3 and a body containing the full note plus the doc link. Skip it if the manifest already has a `draft_id`, unless `--force-new-draft` is passed. The publisher has **no send code path**.
-6. **`pulse publish --week [--dry-run]`:** run the PII lint on the doc body and email body one more time, then publish in order: doc first, then draft.
+6. **`pulse publish --week [--dry-run]`:** run the pre-flight check first (settings, recipient, tool mapping, PII lint on the doc and email bodies). Then publish in order: the doc first (searching by exact title before creating, when the server has a search tool), then the draft.
 7. **Mode A runbook** (README section): how to run `pulse run --until validate` and then have Claude Code publish `out/<week>/pulse.md` with its own connected Docs and Gmail connectors.
 
 ### Tests
@@ -238,7 +241,7 @@ Tune the `compose` prompt and bump its version if not.
 
 ### Tasks
 
-1. **`pulse run`:** the full pipeline for the last complete ISO week (`Asia/Kolkata`).
+1. **`pulse run`:** the full pipeline for the last complete ISO week (`Asia/Kolkata`), guarded by the `data/.lock` lock file so overlapping runs exit cleanly (architecture §11).
 2. **Schedule:** every Monday at 09:00 IST using Windows Task Scheduler (this machine), cron, or a Claude Code scheduled task.
    - **Operational note:** with `file_import`, the week's Play Store export must be in `data/imports/play/` before the run. Add a Sunday reminder, or switch to the public-listing reader if Decision 1 allows it.
 3. **Failure paths:** implement and test every row of the failure table in architecture §11:
@@ -298,7 +301,7 @@ Tune the `compose` prompt and bump its version if not.
 ## Definition of done (v1)
 
 - [ ] Every weekly pulse has the top 3 themes, 3 verbatim quotes and 3 action ideas, in 250 words or fewer.
-- [ ] Themes come from an approved taxonomy of 5 or fewer.
+- [ ] Themes come from an approved taxonomy of 3–5 themes.
 - [ ] The pulse is in a Google Doc, and a Gmail draft to self or an alias links to it, both created **through MCP**.
 - [ ] No PII in the database, outputs, docs, email, logs or git history.
 - [ ] Reviews come from public exports only.

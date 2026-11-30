@@ -2,7 +2,7 @@
 
 > Source brief: [problem-statement.md](problem-statement.md). This document describes **how** we build it. Where this file and the brief disagree, the brief wins and this file gets updated.
 
-**Status:** Draft v1 · **Last updated:** 2026-11-30
+**Status:** Draft v1.1 · **Last updated:** 2026-11-30 · v1.1 adds the design decisions G1–G14 from [edge-cases.md](edge-cases.md) §12
 
 > **Scope:** v1 uses **Google Play Store reviews only**. Apple App Store reviews are deferred (see §5.1).
 
@@ -97,7 +97,8 @@ The design rests on three principles:
 │   └── architecture.md            # this file
 ├── config/
 │   ├── settings.toml              # app ids, window, timezone, draft recipient alias
-│   ├── themes.yaml                # frozen taxonomy (≤5 themes), human-approved
+│   ├── themes.proposed.yaml       # discovery output, awaiting human review
+│   ├── themes.yaml                # frozen taxonomy (3–5 themes), human-approved
 │   └── mcp.toml                   # MCP server launch config + tool-name mapping
 ├── src/groww_pulse/
 │   ├── cli.py                     # `pulse ingest | themes | classify | compose | publish | run`
@@ -129,7 +130,7 @@ The design rests on three principles:
 ├── tests/
 │   ├── fixtures/                  # synthetic reviews only, never real reviewer data
 │   └── ...
-├── data/                          # git-ignored: imports, SQLite DB
+├── data/                          # git-ignored: imports, SQLite DB, backups, run lock
 └── out/                           # git-ignored: per-week pulse.md + manifest.json
 ```
 
@@ -163,15 +164,16 @@ For Groww the Play package id is `com.nextbillion.groww`, the locale is `en_IN` 
 ### 5.3 Ingestion rules
 
 - **Window:** keep a rolling **12-week** corpus. Each pulse reports on the **most recent complete ISO week** (Mon–Sun, `Asia/Kolkata`).
-- **Dedup key:** `review_key = sha256(store + source_review_id + SALT)`. The raw source id is never stored. The salt lives in `.env`, so keys can't be reversed into store ids.
-- **Edits:** if a review reappears with changed text or rating, we update the row in place (same key).
+- **Dedup key:** `review_key = sha256(store + source_review_id + SALT)`. The raw source id is never stored. The salt lives in `.env`, so keys can't be reversed into store ids. If the export has no review id, hash a fingerprint of date, rating and normalized text instead.
+- **Salt guard (G3):** the first ingest saves a fingerprint of the salt in the `meta` table (§7). A missing salt, or one whose fingerprint doesn't match, stops the run, because a changed salt would silently duplicate every row.
+- **Edits (G1):** if a review reappears with changed text or rating, we update the row in place (same key). Each row stores a `text_hash`. When it changes, the review's assignments are deleted so it gets classified again.
 - **Idempotent:** re-running `pulse ingest` for the same window gives the same rows.
 
 ---
 
 ## 6. Privacy layer
 
-Privacy is enforced in five places, so no single mistake leaks PII.
+Privacy is enforced in six places, so no single mistake leaks PII.
 
 | # | Where | What it does |
 | --- | --- | --- |
@@ -179,7 +181,8 @@ Privacy is enforced in five places, so no single mistake leaks PII.
 | 2 | **Text scrub before persistence** (`scrub.py`) | Regex redaction in `title` and `text`. Matches become `[redacted]`. |
 | 3 | **Date coarsening** | Store `review_date` as a date with no timestamp. |
 | 4 | **LLM instructions** | Prompts tell the model never to output names, handles or identifiers, and to select quotes only from the candidate list (§8). |
-| 5 | **Output PII lint** (`validate.py`) | Re-runs every pattern on the final note, the doc body and the email body. Any hit **fails the run**. |
+| 5 | **Name filter (G4)** (`scrub.py`) | A heuristic flags likely personal names: capitalized words after cues like "from support", "Mr/Ms/Sir", or sign-offs such as "– Priya". Flagged reviews are never quote candidates, and model-written text with a flagged name fails validation. Names of Groww staff count as PII too. |
+| 6 | **Output PII lint** (`validate.py`) | Re-runs every pattern and the name filter on the final note, the doc body and the email body. Any hit **fails the run**. |
 
 Redaction patterns, tuned for Indian fintech reviews:
 
@@ -208,6 +211,7 @@ CREATE TABLE reviews (
   rating       INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
   title        TEXT,                         -- scrubbed
   text         TEXT NOT NULL,                -- scrubbed
+  text_hash    TEXT NOT NULL,                -- hash of scrubbed title + text; a change means reclassify (G1)
   review_date  DATE NOT NULL,
   app_version  TEXT,
   language     TEXT,                         -- e.g. 'en', 'hi', 'hinglish'
@@ -244,7 +248,23 @@ CREATE TABLE runs (
   manifest     TEXT NOT NULL,                -- JSON (see §11)
   created_at   TIMESTAMP NOT NULL
 );
+
+CREATE TABLE meta (                           -- G3
+  key          TEXT PRIMARY KEY,             -- e.g. 'salt_fingerprint'
+  value        TEXT NOT NULL
+);
+
+CREATE TABLE jobs (                           -- G6: resumable LLM batches
+  job_id       TEXT PRIMARY KEY,             -- Message Batches id
+  kind         TEXT NOT NULL,                -- 'classify'
+  taxonomy_ver INTEGER NOT NULL,
+  status       TEXT NOT NULL,                -- submitted | ended | collected | failed
+  request_map  TEXT NOT NULL,                -- JSON: custom_id -> review_keys
+  created_at   TIMESTAMP NOT NULL
+);
 ```
+
+The schema version is tracked with `PRAGMA user_version`, and `pulse.db` is copied to `data/backups/` before each migration.
 
 ---
 
@@ -254,8 +274,9 @@ CREATE TABLE runs (
 
 - **Input:** a stratified sample of about 400 scrubbed reviews from the 12-week corpus, balanced by star rating.
 - **LLM call:** `claude-opus-5-5`, effort `high`, structured output:
-  `{ themes: [{ theme_id, name, description, inclusion_rules, example_review_keys[] }] }` with `maxItems: 5`.
-- **Human gate:** the result goes to `config/themes.yaml` as a **proposal**. Someone reviews and edits it, then runs `pulse themes approve`, which freezes it as `taxonomy_ver = N`.
+  `{ themes: [{ theme_id, name, description, inclusion_rules, example_review_keys[] }] }` with `minItems: 3` and `maxItems: 5`.
+- **Human gate:** the result goes to `config/themes.proposed.yaml` as a **proposal**. Someone reviews and edits it, then runs `pulse themes approve`, which freezes it into `config/themes.yaml` as `taxonomy_ver = N`.
+- **Approve rules (G5):** `approve` rejects fewer than 3 or more than 5 themes, duplicate ids and empty descriptions. The pulse always shows 3 themes, so the taxonomy needs at least 3.
 - **Why freeze it:** a stable taxonomy makes week-over-week trends meaningful. If themes changed every week, trend arrows would mean nothing.
 - **When to re-discover:** manually, or the pipeline warns when more than 20% of the week's reviews are unassigned.
 
@@ -275,6 +296,8 @@ Candidate themes for Groww. These are seeds for discovery, not a fixed list:
   - Any `review_key` that wasn't in the request is discarded.
   - Batch results are matched by `custom_id`, never by position.
 - **Small runs:** under about 200 reviews, use normal synchronous calls instead of a batch.
+- **Run-size cap (G2):** if more than `max_reviews_per_run` (in `settings.toml`) reviews need classifying, stop before any LLM call unless `--allow-large` is passed. This prevents a surprise cost spike from an oversized import.
+- **Crash recovery (G6):** each batch is written to the `jobs` table before the pipeline waits on it. The next run collects finished batches by id instead of submitting them again.
 
 ### 8.3 Ranking and weekly stats (code)
 
@@ -284,7 +307,15 @@ For the reporting week `W`, compute for each theme:
 - `avg_rating_W` and `negative_share_W`
 - `delta_wow` = `share_W − share_{W−1}`, plus a 4-week trend
 
-**Top 3 themes:** order by `count_W` descending, break ties by lower `avg_rating_W`. If the week has fewer than 30 reviews, rank on a trailing 2-week window instead and label it in the note.
+**Top 3 themes:** order by `count_W` descending, then by lower `avg_rating_W`, then by `theme_id` alphabetically, so results are deterministic.
+
+**Not enough data (G7):**
+
+1. If the week has fewer than 30 reviews, or fewer than 3 themes have any reviews, rank on a trailing 2-week window.
+2. If fewer than 3 themes still have reviews, widen to 4 weeks.
+3. If that still leaves fewer than 3, the run **fails** with "insufficient data".
+
+The note labels any widened window. Themes are never padded or invented.
 
 ### 8.4 Quote candidates (code, before any LLM call)
 
@@ -295,7 +326,12 @@ For each of the top 3 themes, choose up to 8 candidates that meet all of these:
 - `was_redacted = 0` if possible
 - English or readable Hinglish (§15)
 - not a near-duplicate of another candidate
+- no likely personal names (§6, G4)
+- no profanity or abuse (G9). Words are never masked, because masking would break the verbatim rule; these reviews just aren't candidates.
+- no instruction-like text such as "ignore previous instructions" (prompt-injection guard)
 - the set spans star ratings and does not include only one-star reviews
+
+If fewer than 3 candidates qualify across the top themes, relax the rules in this order: allow redacted text, then widen to 4 weeks, then allow longer texts trimmed to sentence boundaries. If there are still fewer than 3, the run fails. Quotes are never invented.
 
 Candidates are passed to the LLM as `{ review_key, store, rating, text }`.
 
@@ -314,16 +350,20 @@ Candidates are passed to the LLM as `{ review_key, store, rating, text }`.
   Each array has exactly 3 items. `excerpt` must be a contiguous substring of that candidate's text.
 - **Input:** the stats table from §8.3, the candidates from §8.4 and the brief's audience (Product/Growth, Support, Leadership).
 - **Rendering:** code, not the model, turns the JSON into Markdown and HTML using a fixed template (§9). Headings, counts, ratings and attributions all come from data, so the model can't get them wrong.
+  - **Quotes (G8):** printed from the **stored review text** (the span the excerpt matched), never from the model's `excerpt` string.
+  - **Numbers (G11):** model-written fields (headlines, summaries, action titles and rationales) contain no digits or `%`. Every number in the note comes from the renderer.
+  - **Escaping:** quotes and model text are escaped for Markdown and HTML, and links are stripped from model text.
 
 ### 8.6 Validation (code, fail-closed)
 
 | Check | Rule |
 | --- | --- |
-| Structure | Exactly 3 themes, 3 quotes and 3 actions. Every theme is in the top 3 from §8.3, and every action names one of those themes. |
-| Verbatim | `normalize_ws(excerpt)` is a substring of `normalize_ws(reviews[review_key].text)`. Only whitespace normalization is allowed; no other edits. |
+| Structure | Exactly 3 themes, 3 quotes and 3 actions. Every theme is in the top 3 from §8.3, and every action names one of those themes. The 3 quotes come from 3 different reviews in the candidate list, and no two actions share a title. |
+| Verbatim (G8) | After NFC and whitespace normalization, with typographic and straight quotes and apostrophes treated as equal, the excerpt is a substring of the stored text and starts and ends on word boundaries. No other edits are allowed. The renderer then prints the stored span. |
 | Quote attribution | Shows only store, star rating and week, never names. |
-| Length | The rendered note is **250 words or fewer** (title line excluded). |
-| PII lint | Every §6 pattern returns zero hits on the note, the doc body and the email body. |
+| Length (G10) | The rendered note is **250 words or fewer**. A word is a whitespace-separated token. Tokens made only of symbols or punctuation (`—`, `•`, `·`, `▲`, `★`) don't count, and the title line is excluded. |
+| Model text (G11) | Model-written fields contain no digits or `%`, are in English, and pass the name filter (§6). |
+| PII lint | Every §6 pattern and the name filter return zero hits on the note, the doc body and the email body. |
 
 If a check fails, the validator gives the specific error back to the model for up to **2 retries**. After that the run is marked `failed`, and the note is written to `out/` for inspection. **Nothing is published.**
 
@@ -381,9 +421,14 @@ sequenceDiagram
     participant GD as Google Docs MCP server
     participant GM as Gmail MCP server
     O->>O: load validated note + manifest for week W
+    O->>O: pre-flight (G12): settings, recipient, PII lint on doc + email bodies
+    O->>M: list_tools → every mapped tool exists?
     alt manifest has doc_id
         O->>M: call docs "update" tool(doc_id, body)
-    else no doc yet
+    else no doc_id and server has a search tool (G13)
+        O->>M: search docs by exact title
+        Note over O,M: found → update that doc · not found → create
+    else no doc_id and no search tool
         O->>M: call docs "create" tool(title, body)
     end
     M->>GD: tools/call
@@ -402,6 +447,9 @@ sequenceDiagram
 - **MCP-first:** the code talks only to MCP servers through the `mcp` Python SDK. The servers own Google OAuth, tokens and HTTP. **The repo contains no Google client ids, secrets or tokens.**
 - **Tool-name mapping:** MCP servers name their tools differently, so `config/mcp.toml` maps our logical operations (`docs.create`, `docs.update`, `gmail.create_draft`) to the actual tool names and argument shapes of whichever server is configured.
 - **No model in the loop:** publishing calls tools directly from code. The LLM never sees these tools, so it can't send mail or create a doc on its own.
+- **Pre-flight (G12):** before the first side effect, check the settings (recipient alias, Drive folder if set), the tool mapping against `list_tools`, and the PII lint on both bodies. Any failure stops publishing before anything is created, so a config mistake can't leave a doc with no draft.
+- **Duplicate guard (G13):** if a doc was created but the response was lost, a re-run would create it again. When the server offers a search tool, look up the exact title first. Without one, this risk is accepted.
+- **Send-type tools:** the client refuses to start if the mapping points at any tool whose name contains `send`.
 
 ### 10.2 Run modes
 
@@ -430,7 +478,7 @@ Both modes publish the same validated `pulse.md`, so the content is identical ei
 ```
 pulse ingest   [--since DATE] [--until DATE]
 pulse themes   discover | approve | show
-pulse classify
+pulse classify [--allow-large]
 pulse compose  --week 2026-W48
 pulse publish  --week 2026-W48 [--dry-run] [--force-new-draft]
 pulse run      --week 2026-W48 [--until validate] [--dry-run]
@@ -441,6 +489,10 @@ Without `--week`, commands use the last complete ISO week in `Asia/Kolkata`.
 ### Schedule
 
 Every **Monday at 09:00 IST** for the previous week, using Windows Task Scheduler, cron or a Claude Code scheduled task.
+
+### Concurrency (G14)
+
+Every command that writes takes a lock file (`data/.lock`) holding its process id and start time. A second run exits straight away with a message. A lock older than 2 hours whose process no longer exists is treated as stale and removed.
 
 ### Run manifest (`out/<week>/manifest.json`, also stored in `runs.manifest`)
 
@@ -464,7 +516,11 @@ Every **Monday at 09:00 IST** for the previous week, using Windows Task Schedule
 
 | Failure | Behaviour |
 | --- | --- |
+| Another run is already in progress | Exit straight away without changing anything (G14). |
 | No Play Store reviews for the window (missing or empty import) | Fail the run before any LLM call, with a clear message about which import is missing. |
+| Salt missing or changed | Fail before ingesting anything (G3). |
+| Too many reviews to classify | Stop before any LLM call unless `--allow-large` is passed (G2). |
+| Not enough data for 3 themes or 3 quotes | Fail with "insufficient data" after the fallbacks in §8.3 and §8.4 (G7). |
 | LLM rate limit or 5xx | SDK retries, then the stage retries. Batches are resumable by batch id. |
 | LLM refusal | Server-side fallback. If it still fails, those reviews stay unassigned. |
 | Validation fails after retries | Status `failed`, nothing published, note saved to `out/` for review. |
@@ -503,7 +559,7 @@ Every **Monday at 09:00 IST** for the previous week, using Windows Task Schedule
 | Milestone | Scope | Done when |
 | --- | --- | --- |
 | **M1** | Ingest, privacy and store | 12 weeks of reviews in SQLite, PII tests green |
-| **M2** | Themes and classification | Approved taxonomy of 5 or fewer, at least 80% of reviews assigned, eval accuracy recorded |
+| **M2** | Themes and classification | Approved taxonomy of 3–5 themes, at least 80% of reviews assigned, eval accuracy recorded |
 | **M3** | Compose and validate | A valid note of 250 words or fewer for a real week, verbatim check green |
 | **M4** | Publish through MCP | A doc and a draft created through MCP, re-run is idempotent |
 | **M5** | Schedule and hardening | Weekly schedule live, failure paths tested |
@@ -516,12 +572,12 @@ Every **Monday at 09:00 IST** for the previous week, using Windows Task Schedule
 | --- | --- |
 | Reviews from the last 8–12 weeks (rating, title, text, date) | §5 ingestion, 12-week rolling corpus |
 | Public exports only, no ToS-violating automation | §5.2 file import by default, public reader off by default |
-| At most 5 themes | §8.1 discovery with `maxItems: 5` and a human gate |
+| At most 5 themes | §8.1 discovery with `minItems: 3`, `maxItems: 5` and a human gate |
 | Top 3 themes in the note | §8.3 ranking, §8.6 structure check |
-| 3 real, verbatim quotes | §8.4 candidates, §8.6 verbatim validator |
+| 3 real, verbatim quotes | §8.4 candidates, §8.6 verbatim validator, quotes printed from stored text (§8.5) |
 | 3 action ideas grounded in themes | §8.5 schema (`theme_id` on each action), §8.6 check |
 | Scannable, 250 words or fewer | §9 template, §8.6 length check |
-| No PII in any artifact | §6 five-layer privacy, §8.6 PII lint |
+| No PII in any artifact | §6 six-layer privacy, §8.6 PII lint |
 | Google Docs through MCP | §10 publisher, tool mapping in `mcp.toml` |
 | Gmail draft through MCP | §10 publisher, draft only |
 | No bespoke OAuth or REST for Google | §10.1, auth lives in the MCP servers |

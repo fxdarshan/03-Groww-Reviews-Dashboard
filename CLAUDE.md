@@ -8,6 +8,8 @@ The technical design (components, data model, LLM stages, MCP publishing, privac
 
 The phase-by-phase build order, exit criteria and decision gates are in [Docs/implementation-plan.md](Docs/implementation-plan.md). Work one phase at a time, and update its Status column when a phase starts or finishes.
 
+Corner cases and the expected behaviour for each are in [Docs/edge-cases.md](Docs/edge-cases.md). When building a module, cover its cases with tests named after their IDs (for example `test_ING_03_...`). When in doubt, fail closed.
+
 ## What this project is
 
 A pipeline that turns public app-store reviews of **Groww** (Play Store id `com.nextbillion.groww`; App Store reviews are out of scope for now) into a **weekly one-page pulse** for Product/Growth, Support and Leadership, published to **Google Docs** with a **Gmail draft** pointing to it.
@@ -26,7 +28,7 @@ Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → wr
 
 ## Repo layout
 
-- `Docs/` — project documents (`problem-statement.md`, `architecture.md`, `implementation-plan.md`).
+- `Docs/` — project documents (`problem-statement.md`, `architecture.md`, `implementation-plan.md`, `edge-cases.md`).
 - `graft/` — local tool cache, git-ignored; don't commit it.
 
 ## Repository
