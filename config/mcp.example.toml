@@ -1,0 +1,31 @@
+# Copy to config/mcp.toml (git-ignored) and point it at your Google Docs and Gmail MCP servers.
+# Google sign-in lives in the MCP servers' own config. Never put credentials here.
+
+[servers.docs]
+transport = "stdio"                  # "stdio" (needs command) or "http" (needs url)
+command = "path/to/google-docs-mcp-server"
+args = []
+
+[servers.gmail]
+transport = "http"
+url = "http://localhost:8765/mcp"
+
+# Map our operations to the real tool names your servers expose.
+# Check them with the server's tool list. Send-type tools are rejected.
+
+[tools."docs.create"]
+server = "docs"
+tool = "create_document"
+
+[tools."docs.update"]
+server = "docs"
+tool = "update_document"
+
+# Optional: lets publish find an existing doc by title before creating one.
+# [tools."docs.search"]
+# server = "docs"
+# tool = "search_documents"
+
+[tools."gmail.create_draft"]
+server = "gmail"
+tool = "create_draft"

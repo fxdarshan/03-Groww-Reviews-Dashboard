@@ -10,7 +10,7 @@
 
 | Phase | Name | Milestone | Rough effort* | Status |
 | --- | --- | --- | --- | --- |
-| 0 | Project setup | — | 1 day | Not started |
+| 0 | Project setup | — | 1 day | Done locally (CI runs on first push) |
 | 1 | Ingest, privacy and store | M1 | 3 days | Not started |
 | 2 | Themes and classification | M2 | 4 days | Not started |
 | 3 | Rank, quotes, compose and validate | M3 | 4 days | Not started |

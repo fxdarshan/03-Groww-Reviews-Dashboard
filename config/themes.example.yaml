@@ -1,0 +1,23 @@
+# Shape of an approved taxonomy. The real config/themes.yaml is written by
+# `pulse themes approve` after a person reviews the discovery proposal.
+# Rules: 3-5 themes, unique lowercase ids.
+
+taxonomy_ver: 1
+themes:
+  - id: kyc_onboarding
+    name: KYC & onboarding
+    description: Account opening, KYC verification, document upload and activation delays.
+    inclusion_rules:
+      - Mentions KYC, PAN, Aadhaar verification, or account activation
+  - id: money_movement
+    name: Add money & withdrawals
+    description: Adding funds, UPI payments, withdrawals and settlement delays.
+  - id: app_stability
+    name: App stability & login
+    description: Crashes, slowness, login and OTP problems.
+  - id: trading_execution
+    name: Trading & charges
+    description: Order placement and execution, F&O, brokerage and other charges.
+  - id: customer_support
+    name: Customer support
+    description: Responsiveness and quality of help from support.

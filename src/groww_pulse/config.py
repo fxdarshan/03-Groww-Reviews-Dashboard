@@ -1,0 +1,202 @@
+"""Load and validate config/settings.toml, config/themes.yaml and config/mcp.toml.
+
+Committed `*.example.*` files show the expected shape. The real settings.toml and
+mcp.toml are git-ignored because they can hold a personal email alias and local
+MCP server paths. Google credentials never live here: they stay in the MCP servers.
+"""
+
+from __future__ import annotations
+
+import tomllib
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+CONFIG_DIR = Path("config")
+
+REQUIRED_OPERATIONS = ("docs.create", "docs.update", "gmail.create_draft")
+OPTIONAL_OPERATIONS = ("docs.search",)
+
+
+class ConfigError(Exception):
+    """A config file is missing or invalid."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- settings.toml -----------------------------------------------------------------------
+
+
+class AppSettings(_Strict):
+    play_package_id: str = "com.nextbillion.groww"
+    locale: str = "en_IN"
+    country: str = "in"
+
+
+class WindowSettings(_Strict):
+    corpus_weeks: int = Field(12, ge=8, le=12)
+    timezone: str = "Asia/Kolkata"
+    min_weekly_reviews: int = Field(30, ge=1)
+
+
+class ColumnMapping(_Strict):
+    """Maps our field names to the column names in the export file."""
+
+    rating: str = "rating"
+    text: str = "text"
+    date: str = "date"
+    title: str | None = "title"
+    app_version: str | None = "app_version"
+    review_id: str | None = "review_id"
+    app_id: str | None = None
+
+
+class IngestSettings(_Strict):
+    imports_dir: Path = Path("data/imports/play")
+    date_format: str | None = None  # None means ISO 8601 only (edge case ING-08)
+    columns: ColumnMapping = ColumnMapping()
+
+
+class LLMSettings(_Strict):
+    model: str = "claude-opus-5-5"
+    max_reviews_per_run: int = Field(5000, ge=1)
+
+
+class PathSettings(_Strict):
+    data_dir: Path = Path("data")
+    out_dir: Path = Path("out")
+    db_path: Path = Path("data/pulse.db")
+
+
+class PublishSettings(_Strict):
+    draft_recipient: str = Field(min_length=3, pattern=r"^[^@\s]+@[^@\s]+$")
+    drive_folder_id: str | None = None
+
+
+class Settings(_Strict):
+    app: AppSettings = AppSettings()
+    window: WindowSettings = WindowSettings()
+    ingest: IngestSettings = IngestSettings()
+    llm: LLMSettings = LLMSettings()
+    paths: PathSettings = PathSettings()
+    publish: PublishSettings
+
+
+# --- themes.yaml ---------------------------------------------------------------------------
+
+
+class Theme(_Strict):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    name: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    inclusion_rules: list[str] = []
+
+
+class Taxonomy(_Strict):
+    """An approved taxonomy: 3-5 themes with unique ids (architecture §8.1, G5)."""
+
+    taxonomy_ver: int = Field(ge=1)
+    themes: list[Theme] = Field(min_length=3, max_length=5)
+
+    @field_validator("themes")
+    @classmethod
+    def _unique_ids(cls, themes: list[Theme]) -> list[Theme]:
+        ids = [t.id for t in themes]
+        duplicates = sorted({i for i in ids if ids.count(i) > 1})
+        if duplicates:
+            raise ValueError(f"duplicate theme ids: {', '.join(duplicates)}")
+        return themes
+
+
+# --- mcp.toml ------------------------------------------------------------------------------
+
+
+class McpServer(_Strict):
+    transport: Literal["stdio", "http"]
+    command: str | None = None
+    args: list[str] = []
+    url: str | None = None
+
+    @model_validator(mode="after")
+    def _transport_fields(self) -> McpServer:
+        if self.transport == "stdio" and not self.command:
+            raise ValueError("stdio servers need a 'command'")
+        if self.transport == "http" and not self.url:
+            raise ValueError("http servers need a 'url'")
+        return self
+
+
+class ToolBinding(_Strict):
+    server: str
+    tool: str = Field(min_length=1)
+
+
+class McpConfig(_Strict):
+    """Maps our logical operations to real MCP tool names (architecture §10.1)."""
+
+    servers: dict[str, McpServer]
+    tools: dict[str, ToolBinding]
+
+    @model_validator(mode="after")
+    def _check_mapping(self) -> McpConfig:
+        missing = [op for op in REQUIRED_OPERATIONS if op not in self.tools]
+        if missing:
+            raise ValueError(f"missing tool mappings: {', '.join(missing)}")
+        known = set(REQUIRED_OPERATIONS) | set(OPTIONAL_OPERATIONS)
+        unknown = sorted(set(self.tools) - known)
+        if unknown:
+            raise ValueError(f"unknown operations: {', '.join(unknown)}")
+        for op, binding in self.tools.items():
+            if binding.server not in self.servers:
+                raise ValueError(f"{op} uses unknown server '{binding.server}'")
+            # Draft only: never map an operation to a send-type tool (edge case PUB-06).
+            if "send" in binding.tool.lower():
+                raise ValueError(f"{op} maps to '{binding.tool}', which looks like a send tool")
+        return self
+
+
+# --- loaders -------------------------------------------------------------------------------
+
+
+def _read(path: Path, missing_hint: str) -> dict[str, Any]:
+    if not path.exists():
+        raise ConfigError(f"{path} not found. {missing_hint}")
+    try:
+        if path.suffix == ".toml":
+            with path.open("rb") as f:
+                return tomllib.load(f)
+        with path.open(encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (tomllib.TOMLDecodeError, yaml.YAMLError) as exc:
+        raise ConfigError(f"{path} could not be parsed: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path} must contain a mapping at the top level")
+    return data
+
+
+def _validate[M: BaseModel](model: type[M], data: dict[str, Any], path: Path) -> M:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise ConfigError(f"{path} is invalid:\n{exc}") from exc
+
+
+def load_settings(path: Path = CONFIG_DIR / "settings.toml") -> Settings:
+    data = _read(path, "Copy config/settings.example.toml to it and fill it in.")
+    return _validate(Settings, data, path)
+
+
+def load_taxonomy(path: Path = CONFIG_DIR / "themes.yaml") -> Taxonomy:
+    data = _read(
+        path, "No approved taxonomy yet: run `pulse themes discover`, then `pulse themes approve`."
+    )
+    return _validate(Taxonomy, data, path)
+
+
+def load_mcp_config(path: Path = CONFIG_DIR / "mcp.toml") -> McpConfig:
+    data = _read(path, "Copy config/mcp.example.toml to it and set your MCP servers.")
+    return _validate(McpConfig, data, path)

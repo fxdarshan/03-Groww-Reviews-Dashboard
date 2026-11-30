@@ -29,7 +29,18 @@ Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → wr
 ## Repo layout
 
 - `Docs/` — project documents (`problem-statement.md`, `architecture.md`, `implementation-plan.md`, `edge-cases.md`).
+- `src/groww_pulse/` — the Python package (`pulse` CLI). Modules follow architecture §4.
+- `config/` — committed `*.example.*` files; the real `settings.toml` and `mcp.toml` are git-ignored.
+- `tests/` — pytest suite. Never calls real APIs; fixtures are synthetic only.
+- `data/`, `out/`, `.env` — git-ignored: review data, outputs and secrets.
 - `graft/` — local tool cache, git-ignored; don't commit it.
+
+## Commands
+
+- Install: `uv sync`
+- Lint and format: `uv run ruff check` and `uv run ruff format --check`
+- Tests: `uv run pytest`
+- CLI: `uv run pulse --help`
 
 ## Repository
 

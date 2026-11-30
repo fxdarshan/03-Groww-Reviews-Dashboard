@@ -1,0 +1,37 @@
+# Copy to config/settings.toml (git-ignored) and fill in your values.
+
+[app]
+play_package_id = "com.nextbillion.groww"
+locale = "en_IN"
+country = "in"
+
+[window]
+corpus_weeks = 12            # rolling corpus, 8-12 weeks
+timezone = "Asia/Kolkata"    # weeks are ISO weeks in this timezone
+min_weekly_reviews = 30      # below this, ranking widens to 2 weeks
+
+[ingest]
+imports_dir = "data/imports/play"
+# date_format = "%Y-%m-%d"   # set this if the export's dates aren't ISO 8601
+
+[ingest.columns]             # our field = column name in the export file
+rating = "rating"
+text = "text"
+date = "date"
+title = "title"
+app_version = "app_version"
+review_id = "review_id"
+# app_id = "app_id"          # set if the export has a package column, to catch wrong-app files
+
+[llm]
+model = "claude-opus-5-5"
+max_reviews_per_run = 5000   # pulse classify stops above this unless --allow-large
+
+[paths]
+data_dir = "data"
+out_dir = "out"
+db_path = "data/pulse.db"
+
+[publish]
+draft_recipient = "you+pulse@example.com"   # the alias the Gmail draft is addressed to
+# drive_folder_id = ""                      # optional Google Drive folder for the weekly docs

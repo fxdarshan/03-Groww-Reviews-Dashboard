@@ -1,1 +1,21 @@
+# Local tool cache
 graft/
+
+# Secrets and local config (examples are committed instead)
+.env
+config/settings.toml
+config/mcp.toml
+
+# Review data and outputs: never commit real reviews
+data/
+out/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
