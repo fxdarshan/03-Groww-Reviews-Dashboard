@@ -13,6 +13,7 @@ min_weekly_reviews = 30      # below this, ranking widens to 2 weeks
 [ingest]
 imports_dir = "data/imports/play"
 # date_format = "%Y-%m-%d"   # set this if the export's dates aren't ISO 8601
+source_timezone = "UTC"      # zone of timestamps that carry no offset; converted to IST dates
 
 [ingest.columns]             # our field = column name in the export file
 rating = "rating"

@@ -105,10 +105,12 @@ The design rests on three principles:
 │   ├── config.py
 │   ├── ingest/
 │   │   ├── base.py                # SourceAdapter protocol
-│   │   └── file_import.py         # CSV/JSON public export drop (Play Store default)
+│   │   ├── file_import.py         # CSV/JSON/JSONL public export drop + field parsers
+│   │   └── pipeline.py            # adapter → allowlist → parse → scrub → upsert, salt guard
 │   ├── privacy/
 │   │   ├── allowlist.py           # field allowlist applied at the adapter boundary
-│   │   └── scrub.py               # regex redaction + PII lint
+│   │   ├── scrub.py               # regex redaction + PII lint
+│   │   └── audit.py               # `pulse audit`: database, outputs, fixture markers
 │   ├── store/
 │   │   ├── db.py                  # SQLite schema + migrations
 │   │   └── models.py              # Pydantic models (Review, Theme, Assignment, Run)
@@ -127,6 +129,8 @@ The design rests on three principles:
 │   └── llm/
 │       ├── client.py              # Anthropic client, retries, refusal handling, usage logging
 │       └── prompts/               # versioned prompt templates
+├── scripts/
+│   └── make_synthetic_fixtures.py # regenerates the synthetic test CSV
 ├── tests/
 │   ├── fixtures/                  # synthetic reviews only, never real reviewer data
 │   └── ...
@@ -220,11 +224,12 @@ CREATE TABLE reviews (
 );
 
 CREATE TABLE themes (
-  theme_id     TEXT PRIMARY KEY,             -- e.g. 'kyc_onboarding'
+  theme_id     TEXT NOT NULL,                -- e.g. 'kyc_onboarding'
   name         TEXT NOT NULL,
   description  TEXT NOT NULL,
   taxonomy_ver INTEGER NOT NULL,
-  active       INTEGER NOT NULL DEFAULT 1
+  active       INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (theme_id, taxonomy_ver)       -- ids carry over between versions (THM-06)
 );
 
 CREATE TABLE assignments (
@@ -476,7 +481,9 @@ Both modes publish the same validated `pulse.md`, so the content is identical ei
 ### CLI
 
 ```
+pulse [--config-dir DIR] [-v] <command>
 pulse ingest   [--since DATE] [--until DATE]
+pulse audit    [--fixtures-dir DIR]
 pulse themes   discover | approve | show
 pulse classify [--allow-large]
 pulse compose  --week 2026-W48

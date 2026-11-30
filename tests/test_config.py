@@ -31,10 +31,25 @@ def test_missing_file_names_the_fix(tmp_path):
         load_settings(tmp_path / "settings.toml")
 
 
-def test_settings_needs_a_recipient(tmp_path):
+def test_minimal_settings_use_defaults(tmp_path):
     path = tmp_path / "settings.toml"
     path.write_text("[app]\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="publish"):
+    settings = load_settings(path)
+    assert settings.publish is None
+    assert settings.ingest.source_timezone == "UTC"
+
+
+def test_settings_reject_bad_recipient(tmp_path):
+    path = tmp_path / "settings.toml"
+    path.write_text('[publish]\ndraft_recipient = "not-an-email"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="draft_recipient"):
+        load_settings(path)
+
+
+def test_settings_reject_unknown_timezone(tmp_path):
+    path = tmp_path / "settings.toml"
+    path.write_text('[window]\ntimezone = "Mars/Olympus"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="unknown time zone"):
         load_settings(path)
 
 

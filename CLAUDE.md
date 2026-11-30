@@ -41,6 +41,9 @@ Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → wr
 - Lint and format: `uv run ruff check` and `uv run ruff format --check`
 - Tests: `uv run pytest`
 - CLI: `uv run pulse --help`
+- Privacy audit: `uv run pulse audit`
+- Regenerate test data: `uv run python scripts/make_synthetic_fixtures.py`
+- `uv add` can fail on Windows with "Access is denied" in `.venv`; edit `pyproject.toml`, then `uv lock` and `uv sync`.
 
 ## Repository
 

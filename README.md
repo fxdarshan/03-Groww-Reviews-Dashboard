@@ -2,7 +2,7 @@
 
 Turns public Groww **Play Store** reviews into a one-page weekly pulse: the top 3 themes, 3 verbatim user quotes and 3 action ideas, in 250 words or fewer. The pulse goes to a **Google Doc**, with a **Gmail draft** pointing to it, both created through MCP servers.
 
-> **Status:** Phase 0 (project setup) is done. The commands exist but print "not implemented yet" until their phase lands. See the [implementation plan](Docs/implementation-plan.md).
+> **Status:** Phases 0 and 1 are built: `pulse ingest` and `pulse audit` work. The other commands print "not implemented yet" until their phase lands. See the [implementation plan](Docs/implementation-plan.md).
 
 ## Docs
 
@@ -32,14 +32,30 @@ Then create your local config (these copies are git-ignored):
 
 | Command | What it does | Phase |
 | --- | --- | --- |
-| `pulse ingest [--since] [--until]` | Import the Play Store export, strip PII, store in SQLite | 1 |
+| `pulse ingest [--since] [--until]` | Import the Play Store export from `data/imports/play/`, strip PII, store in SQLite | 1 ✅ |
+| `pulse audit` | Check the database and `out/` for PII, and test fixtures for the synthetic marker | 1 ✅ |
 | `pulse themes discover \| approve \| show` | Propose, approve and show the 3–5 themes | 2 |
 | `pulse classify [--allow-large]` | Assign new reviews to themes | 2 |
 | `pulse compose --week 2026-W48` | Rank, pick quotes, write and validate the note | 3 |
 | `pulse publish --week 2026-W48 [--dry-run]` | Google Doc and Gmail draft through MCP | 4 |
 | `pulse run [--until validate]` | The whole pipeline for one week | 5 |
 
-Run any of them with `uv run pulse ...`.
+Run any of them with `uv run pulse ...`. Global options: `--config-dir` (default `config`) and `-v` for progress logs.
+
+### Importing reviews
+
+Put the Play Store export (CSV, JSON or JSON Lines) in `data/imports/play/`, then map its column names under `[ingest.columns]` in `config/settings.toml`. Only the mapped columns are read; author names, avatars and developer replies are never touched. Dates without a time zone are read as `ingest.source_timezone` and stored as IST dates.
+
+```
+uv run pulse ingest
+uv run pulse audit
+```
+
+`pulse ingest` prints counts only (read, kept, redacted, skipped by reason), never review text. Re-running it is safe.
+
+### Test data
+
+`tests/fixtures/play_reviews_synthetic.csv` is invented data with planted fake PII. Regenerate it with `uv run python scripts/make_synthetic_fixtures.py`. Every CSV fixture must start with `# SYNTHETIC`, and CI runs `pulse audit` to enforce it.
 
 ## Development
 

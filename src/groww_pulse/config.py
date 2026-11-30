@@ -9,10 +9,19 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 CONFIG_DIR = Path("config")
 
@@ -37,9 +46,20 @@ class AppSettings(_Strict):
     country: str = "in"
 
 
+def _check_timezone(name: str) -> str:
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"unknown time zone '{name}'") from exc
+    return name
+
+
+TimeZoneName = Annotated[str, AfterValidator(_check_timezone)]
+
+
 class WindowSettings(_Strict):
     corpus_weeks: int = Field(12, ge=8, le=12)
-    timezone: str = "Asia/Kolkata"
+    timezone: TimeZoneName = "Asia/Kolkata"
     min_weekly_reviews: int = Field(30, ge=1)
 
 
@@ -58,6 +78,7 @@ class ColumnMapping(_Strict):
 class IngestSettings(_Strict):
     imports_dir: Path = Path("data/imports/play")
     date_format: str | None = None  # None means ISO 8601 only (edge case ING-08)
+    source_timezone: TimeZoneName = "UTC"  # for timestamps with no offset (edge case ING-09)
     columns: ColumnMapping = ColumnMapping()
 
 
@@ -83,7 +104,9 @@ class Settings(_Strict):
     ingest: IngestSettings = IngestSettings()
     llm: LLMSettings = LLMSettings()
     paths: PathSettings = PathSettings()
-    publish: PublishSettings
+    # Optional until Phase 4: ingest and compose don't need a recipient. The publish
+    # pre-flight (architecture §10.1, G12) requires it.
+    publish: PublishSettings | None = None
 
 
 # --- themes.yaml ---------------------------------------------------------------------------

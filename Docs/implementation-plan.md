@@ -10,8 +10,8 @@
 
 | Phase | Name | Milestone | Rough effort* | Status |
 | --- | --- | --- | --- | --- |
-| 0 | Project setup | — | 1 day | Done locally (CI runs on first push) |
-| 1 | Ingest, privacy and store | M1 | 3 days | Not started |
+| 0 | Project setup | — | 1 day | Done |
+| 1 | Ingest, privacy and store | M1 | 3 days | Built and tested on synthetic data; real-data exit criteria wait on Decision 1 |
 | 2 | Themes and classification | M2 | 4 days | Not started |
 | 3 | Rank, quotes, compose and validate | M3 | 4 days | Not started |
 | 4 | Publish through MCP | M4 | 3 days | Not started |

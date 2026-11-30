@@ -26,3 +26,7 @@ jobs:
       - name: Test
         # Tests never call real APIs, so CI needs no secrets.
         run: uv run pytest
+
+      - name: Privacy audit
+        # Fails if any CSV fixture lacks the "# SYNTHETIC" marker (edge case PII-17).
+        run: uv run pulse audit

@@ -12,7 +12,7 @@ runner = CliRunner()
 def test_help_lists_every_command():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for command in ("ingest", "themes", "classify", "compose", "publish", "run"):
+    for command in ("ingest", "audit", "themes", "classify", "compose", "publish", "run"):
         assert command in result.output
 
 
@@ -32,7 +32,6 @@ def test_version():
 @pytest.mark.parametrize(
     "args",
     [
-        ["ingest"],
         ["classify"],
         ["compose", "--week", "2026-W48"],
         ["publish", "--week", "2026-W48", "--dry-run"],

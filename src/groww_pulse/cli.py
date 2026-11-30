@@ -1,17 +1,27 @@
 """Command-line entry point: `pulse <command>` (architecture §11).
 
-Phase 0 ships stubs only. Each command names the phase that implements it.
+Commands not built yet exit with an error naming the phase that implements them.
 """
 
 from __future__ import annotations
 
+import logging
+import os
+from contextlib import closing
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, NoReturn
 
 import typer
+from dotenv import load_dotenv
 
 from groww_pulse import __version__
+from groww_pulse.config import ConfigError, Settings, load_settings
+from groww_pulse.ingest.base import IngestError
+from groww_pulse.ingest.pipeline import run_ingest
+from groww_pulse.privacy.audit import Finding, audit_database, audit_fixtures, audit_outputs
+from groww_pulse.store.db import DatabaseError, connect, connect_readonly
 
 app = typer.Typer(
     name="pulse",
@@ -65,6 +75,11 @@ def _version_callback(value: bool) -> None:
 
 @app.callback()
 def main(
+    ctx: typer.Context,
+    config_dir: Annotated[
+        Path, typer.Option("--config-dir", help="Folder holding settings.toml and mcp.toml.")
+    ] = Path("config"),
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Log progress.")] = False,
     version: Annotated[
         bool,
         typer.Option(
@@ -76,12 +91,96 @@ def main(
     ] = False,
 ) -> None:
     """Groww weekly review pulse."""
+    ctx.obj = {"config_dir": config_dir}
+    logging.basicConfig(
+        level=logging.INFO if verbose else logging.WARNING,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+
+
+def _settings(ctx: typer.Context, *, required: bool = True) -> Settings:
+    path = ctx.obj["config_dir"] / "settings.toml"
+    if not required and not path.exists():
+        return Settings()
+    return load_settings(path)
+
+
+def _fail(message: str) -> NoReturn:
+    typer.echo(f"Error: {message}", err=True)
+    raise typer.Exit(code=1)
 
 
 @app.command()
-def ingest(since: DateOption = None, until: DateOption = None) -> None:
+def ingest(ctx: typer.Context, since: DateOption = None, until: DateOption = None) -> None:
     """Import the Play Store export, strip PII and store reviews in SQLite."""
-    _not_implemented("ingest", 1)
+    try:
+        settings = _settings(ctx)
+        load_dotenv(Path.cwd() / ".env", override=False)
+        paths = settings.paths
+        with closing(connect(paths.db_path, paths.data_dir / "backups")) as conn:
+            stats = run_ingest(
+                conn,
+                settings,
+                os.environ.get("PULSE_SALT"),
+                since=since.date() if since else None,
+                until=until.date() if until else None,
+            )
+    except (ConfigError, IngestError, DatabaseError) as exc:
+        _fail(str(exc))
+
+    typer.echo(f"Ingested {len(stats.files)} file(s) for {stats.since} to {stats.until}")
+    typer.echo(
+        f"  read {stats.read}, kept {stats.kept} (inserted {stats.inserted}, updated "
+        f"{stats.updated}, unchanged {stats.unchanged}), redacted {stats.redacted}"
+    )
+    if stats.skipped:
+        skipped = ", ".join(f"{reason} {n}" for reason, n in sorted(stats.skipped.items()))
+        typer.echo(f"  skipped: {skipped}")
+
+
+@app.command()
+def audit(
+    ctx: typer.Context,
+    fixtures_dir: Annotated[
+        Path, typer.Option("--fixtures-dir", help="Test fixtures that must be marked synthetic.")
+    ] = Path("tests/fixtures"),
+) -> None:
+    """Check the database and outputs for PII, and fixtures for the synthetic marker."""
+    try:
+        settings = _settings(ctx, required=False)
+    except ConfigError as exc:
+        _fail(str(exc))
+
+    problems = 0
+    db_path = settings.paths.db_path
+    if db_path.exists():
+        with closing(connect_readonly(db_path)) as conn:
+            rows, findings = audit_database(conn)
+        problems += len(findings)
+        _report(f"database: {rows} review(s) checked", findings)
+    else:
+        typer.echo(f"database: {db_path} not found, skipped")
+
+    files, findings = audit_outputs(settings.paths.out_dir)
+    problems += len(findings)
+    _report(f"outputs: {files} file(s) checked in {settings.paths.out_dir}", findings)
+
+    fixtures, unmarked = audit_fixtures(fixtures_dir)
+    problems += len(unmarked)
+    typer.echo(f"fixtures: {fixtures} file(s) checked, {len(unmarked)} without '# SYNTHETIC'")
+    for path in unmarked:
+        typer.echo(f"  {path}")
+
+    if problems:
+        _fail(f"audit found {problems} problem(s)")
+    typer.echo("audit clean")
+
+
+def _report(header: str, findings: list[Finding]) -> None:
+    typer.echo(f"{header}, {len(findings)} with PII")
+    for finding in findings:
+        kinds = ", ".join(f"{kind} x{n}" for kind, n in sorted(finding.kinds.items()))
+        typer.echo(f"  {finding.location}: {kinds}")
 
 
 @app.command()
