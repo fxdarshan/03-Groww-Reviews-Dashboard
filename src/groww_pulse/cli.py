@@ -19,7 +19,7 @@ from dotenv import load_dotenv
 from groww_pulse import __version__
 from groww_pulse.config import ConfigError, Settings, load_settings
 from groww_pulse.ingest.base import IngestError
-from groww_pulse.ingest.pipeline import run_ingest
+from groww_pulse.ingest.pipeline import make_adapter, run_ingest
 from groww_pulse.privacy.audit import Finding, audit_database, audit_fixtures, audit_outputs
 from groww_pulse.store.db import DatabaseError, connect, connect_readonly
 
@@ -37,6 +37,11 @@ themes_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(themes_app, name="themes")
+
+
+class Source(StrEnum):
+    file = "file"
+    play_public = "play_public"
 
 
 class Stage(StrEnum):
@@ -111,12 +116,25 @@ def _fail(message: str) -> NoReturn:
 
 
 @app.command()
-def ingest(ctx: typer.Context, since: DateOption = None, until: DateOption = None) -> None:
-    """Import the Play Store export, strip PII and store reviews in SQLite."""
+def ingest(
+    ctx: typer.Context,
+    since: DateOption = None,
+    until: DateOption = None,
+    source: Annotated[
+        Source | None,
+        typer.Option(
+            "--source",
+            help="file: exports in data/imports/play/. play_public: the public Play Store "
+            "listing. Defaults to [ingest] source in settings.toml.",
+        ),
+    ] = None,
+) -> None:
+    """Import Play Store reviews, strip PII and store them in SQLite."""
     try:
         settings = _settings(ctx)
         load_dotenv(Path.cwd() / ".env", override=False)
         paths = settings.paths
+        adapter = make_adapter(settings, source.value if source else None)
         with closing(connect(paths.db_path, paths.data_dir / "backups")) as conn:
             stats = run_ingest(
                 conn,
@@ -124,11 +142,19 @@ def ingest(ctx: typer.Context, since: DateOption = None, until: DateOption = Non
                 os.environ.get("PULSE_SALT"),
                 since=since.date() if since else None,
                 until=until.date() if until else None,
+                adapter=adapter,
             )
     except (ConfigError, IngestError, DatabaseError) as exc:
         _fail(str(exc))
 
-    typer.echo(f"Ingested {len(stats.files)} file(s) for {stats.since} to {stats.until}")
+    report = getattr(adapter, "report", None)
+    if report is not None:
+        typer.echo(
+            f"Fetched {report.reviews} reviews in {report.pages} page(s) from the public Play "
+            f"Store listing for {stats.since} to {stats.until}"
+        )
+    else:
+        typer.echo(f"Ingested {len(stats.files)} file(s) for {stats.since} to {stats.until}")
     typer.echo(
         f"  read {stats.read}, kept {stats.kept} (inserted {stats.inserted}, updated "
         f"{stats.updated}, unchanged {stats.unchanged}), redacted {stats.redacted}"
@@ -136,6 +162,13 @@ def ingest(ctx: typer.Context, since: DateOption = None, until: DateOption = Non
     if stats.skipped:
         skipped = ", ".join(f"{reason} {n}" for reason, n in sorted(stats.skipped.items()))
         typer.echo(f"  skipped: {skipped}")
+    if report is not None and report.hit_cap:
+        typer.echo(
+            f"Warning: stopped at max_reviews ({settings.ingest.play_public.max_reviews}). The "
+            f"oldest review fetched is from {report.oldest}, so the weeks before it are "
+            "incomplete. Raise [ingest.play_public] max_reviews to cover the whole window.",
+            err=True,
+        )
 
 
 @app.command()

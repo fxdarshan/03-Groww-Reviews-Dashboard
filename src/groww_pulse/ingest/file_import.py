@@ -22,6 +22,7 @@ from datetime import date, datetime, tzinfo
 from pathlib import Path
 from typing import Any, Literal
 
+from groww_pulse.config import ColumnMapping
 from groww_pulse.ingest.base import IngestError
 from groww_pulse.store.models import Language, RawReview
 
@@ -35,6 +36,7 @@ class FileImportAdapter:
     """Reads every supported file in the imports folder, in name order."""
 
     store: Literal["play"] = "play"
+    columns: ColumnMapping | None = None  # use [ingest.columns]
 
     def __init__(self, imports_dir: Path) -> None:
         self.imports_dir = imports_dir

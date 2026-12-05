@@ -75,11 +75,22 @@ class ColumnMapping(_Strict):
     app_id: str | None = None
 
 
+class PlayPublicSettings(_Strict):
+    """The public Play Store listing reader (architecture §5.2, Decision 1)."""
+
+    max_reviews: int = Field(30_000, ge=1)  # safety cap per run (edge case ING-28)
+    page_size: int = Field(200, ge=10, le=500)
+    request_delay_seconds: float = Field(1.0, ge=0.5)  # pause between pages
+
+
 class IngestSettings(_Strict):
+    # "file" reads exports from imports_dir; "play_public" reads the public listing.
+    source: Literal["file", "play_public"] = "file"
     imports_dir: Path = Path("data/imports/play")
     date_format: str | None = None  # None means ISO 8601 only (edge case ING-08)
     source_timezone: TimeZoneName = "UTC"  # for timestamps with no offset (edge case ING-09)
     columns: ColumnMapping = ColumnMapping()
+    play_public: PlayPublicSettings = PlayPublicSettings()
 
 
 class LLMSettings(_Strict):

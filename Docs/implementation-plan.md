@@ -11,7 +11,7 @@
 | Phase | Name | Milestone | Rough effort* | Status |
 | --- | --- | --- | --- | --- |
 | 0 | Project setup | — | 1 day | Done |
-| 1 | Ingest, privacy and store | M1 | 3 days | Built and tested on synthetic data; real-data exit criteria wait on Decision 1 |
+| 1 | Ingest, privacy and store | M1 | 3 days | Done (2026-12-05): 10,761 real reviews over 12 weeks, audit clean |
 | 2 | Themes and classification | M2 | 4 days | Not started |
 | 3 | Rank, quotes, compose and validate | M3 | 4 days | Not started |
 | 4 | Publish through MCP | M4 | 3 days | Not started |
@@ -39,7 +39,7 @@ These come from architecture §15. Each one has a phase that can't start, or can
 | # | Decision | Needed before | Proposed default |
 | --- | --- | --- | --- |
 | 2 | Implementation language | Phase 0 | Python 3.12 |
-| 1 | How to get Play Store reviews without owner access | Phase 1 (real data) | `file_import` of a public export; public-listing reader stays off until its ToS status is checked |
+| 1 | How to get Play Store reviews without owner access | Phase 1 (real data) | **Settled 2026-12-05:** the `play_public` listing reader (architecture §5.2); `file_import` stays available |
 | 6 | Hindi and Hinglish handling | Phase 3 | Classify all; quotes English or readable Hinglish only |
 | 3 | Which Google Docs and Gmail MCP servers, Mode A or B | Phase 4 | Mode A for the demo, Mode B for scheduled runs |
 | 4 | One doc per week or one living doc | Phase 4 | One doc per week |
@@ -93,6 +93,14 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
 7. **`pulse audit`:** run the PII lint over every row in the database and every file in `out/`. Exit non-zero on any hit. Later phases reuse this command.
 8. **Synthetic fixtures** (`tests/fixtures/play_reviews_synthetic.csv`): about 200 made-up reviews covering the five seed themes, mixed ratings, some Hinglish, and planted fake PII (fake emails, UPI IDs, phone numbers, PAN and Aadhaar-shaped strings).
 9. **Real data:** following Decision 1, place a public Play Store export covering 12 weeks in `data/imports/play/`. This folder is git-ignored.
+10. **Public listing reader** (`ingest/play_public.py`, added under Decision 1): set `[ingest] source = "play_public"`, or run `pulse ingest --source play_public`, to read the public, logged-out listing instead of an export. It fails closed on network and format errors, never reads identity fields, and keeps TLS verification on (architecture §5.2).
+
+**Result (2026-12-05).** The first real run fetched 10,800 reviews in 54 pages (about 90 seconds). It stored 10,761 reviews dated 13 Sep to 5 Dec 2026. 39 were outside the window, and 11 had text redacted. `pulse audit` found no PII, and a second run reported all 10,761 rows unchanged.
+
+- **Volume:** about 760 to 1,050 reviews in each full week (W38 to W48). W37 and W49 are partial weeks at the edges of the window.
+- **Ratings:** 78% are 5★ and 10% are 1★.
+- **Language:** 94% English, about 3% Hinglish, about 1% Hindi, and 3% unknown (mostly emoji).
+- **Text length:** the median review is only 9 characters long ("Good app"). Phase 3 quote selection needs a minimum length, and Phase 2 should expect many reviews to have no theme.
 
 ### Tests
 
@@ -243,7 +251,7 @@ Tune the `compose` prompt and bump its version if not.
 
 1. **`pulse run`:** the full pipeline for the last complete ISO week (`Asia/Kolkata`), guarded by the `data/.lock` lock file so overlapping runs exit cleanly (architecture §11).
 2. **Schedule:** every Monday at 09:00 IST using Windows Task Scheduler (this machine), cron, or a Claude Code scheduled task.
-   - **Operational note:** with `file_import`, the week's Play Store export must be in `data/imports/play/` before the run. Add a Sunday reminder, or switch to the public-listing reader if Decision 1 allows it.
+   - **Operational note:** with `file_import`, the week's Play Store export must be in `data/imports/play/` before the run. Add a Sunday reminder. With `play_public` (the current choice) the run fetches the reviews itself.
 3. **Failure paths:** implement and test every row of the failure table in architecture §11:
    - a missing import
    - LLM rate limits and 5xx

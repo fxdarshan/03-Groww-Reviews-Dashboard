@@ -11,6 +11,10 @@ timezone = "Asia/Kolkata"    # weeks are ISO weeks in this timezone
 min_weekly_reviews = 30      # below this, ranking widens to 2 weeks
 
 [ingest]
+# Where reviews come from (Decision 1):
+#   "play_public": read the public, logged-out Play Store listing, newest first
+#   "file":        read exports placed in imports_dir
+source = "play_public"
 imports_dir = "data/imports/play"
 # date_format = "%Y-%m-%d"   # set this if the export's dates aren't ISO 8601
 source_timezone = "UTC"      # zone of timestamps that carry no offset; converted to IST dates
@@ -23,6 +27,11 @@ title = "title"
 app_version = "app_version"
 review_id = "review_id"
 # app_id = "app_id"          # set if the export has a package column, to catch wrong-app files
+
+[ingest.play_public]         # used when source = "play_public"
+max_reviews = 30000          # safety cap per run; a warning names the oldest date reached
+page_size = 200              # reviews per request
+request_delay_seconds = 1.0  # pause between requests (at least 0.5)
 
 [llm]
 model = "claude-opus-5-5"

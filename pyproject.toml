@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.14.0",
+    "google-play-scraper>=1.2.7,<1.3",  # play_public.py uses its page-level internals
     "mcp>=2.3.0",
     "pydantic>=2.14.4",
     "python-dotenv>=1.0",

@@ -106,6 +106,7 @@ The design rests on three principles:
 │   ├── ingest/
 │   │   ├── base.py                # SourceAdapter protocol
 │   │   ├── file_import.py         # CSV/JSON/JSONL public export drop + field parsers
+│   │   ├── play_public.py         # public, logged-out Play listing reader (opt-in)
 │   │   └── pipeline.py            # adapter → allowlist → parse → scrub → upsert, salt guard
 │   ├── privacy/
 │   │   ├── allowlist.py           # field allowlist applied at the adapter boundary
@@ -160,8 +161,16 @@ App Store reviews are **out of scope for v1**. Nothing in the pipeline depends o
 
 Google Play has no official review export for anyone who isn't the app's developer: the Play Console and the Reviews API are owner-only. To stay within the brief ("public review exports only"):
 
-- **Default adapter: `file_import`.** It reads CSV or JSON files placed in `data/imports/play/`. Expected columns are `rating, title, text, date, app_version` (extra columns are ignored, and identity columns are dropped). This keeps the pipeline independent of how the export is produced.
-- **Optional adapter: public listing reader.** A library that reads only the public, logged-out review listing, with low request rates. **This is behind a flag and stays off until the ToS question in §15 is settled.**
+`[ingest] source` in `settings.toml` (or `pulse ingest --source`) picks the adapter. The code default is `file`, so the listing reader is never used by accident.
+
+- **`file_import` (`source = "file"`).** It reads CSV or JSON files placed in `data/imports/play/`. Expected columns are `rating, title, text, date, app_version` (extra columns are ignored, and identity columns are dropped). This keeps the pipeline independent of how the export is produced.
+- **`play_public` (`source = "play_public"`, chosen under Decision 1 on 2026-12-05).** It reads the public, logged-out review listing for the package, newest first, and stops once the oldest review on a page is older than the window start.
+  - **Requests.** Pages of 200 reviews, a pause of `request_delay_seconds` (at least 0.5 s, default 1 s) between them, and a `max_reviews` cap (default 30,000). If the cap is hit before the window start, the run keeps what it fetched and warns with the oldest date reached (ING-28). A full 12-week Groww fetch is about 11,000 reviews in 54 pages, around 90 seconds.
+  - **Fail closed.** It builds requests and parses responses with `google-play-scraper`'s page-level helpers, but not its `reviews()` function, which turns any network error into "no more reviews". Here a page that still fails after 3 attempts (with backoff), a rate-limit reply, or a response in an unexpected shape stops the run. Ingest is one transaction, so nothing from that run is stored (ING-26, ING-27).
+  - **Allowlist at the source.** From each review it picks only the id, rating, text, timestamp and app version. Author name, avatar, thumbs-up count and developer reply are never read (ING-30). Timestamps are passed on as UTC ISO 8601, then stored as IST dates. Play reviews have no title.
+  - **TLS.** Importing `google-play-scraper` switches off certificate checks for the whole process. The adapter restores the default and sends every request with a verifying TLS context (SEC-04).
+  - **Language.** It requests the `en` listing for country `in` (from `[app] locale` and `country`). That listing still includes some Hindi and Hinglish reviews.
+  - The version is pinned to `>=1.2.7,<1.3`, because the adapter relies on the library's internals.
 
 For Groww the Play package id is `com.nextbillion.groww`, the locale is `en_IN` and the country is `in`.
 
@@ -482,7 +491,7 @@ Both modes publish the same validated `pulse.md`, so the content is identical ei
 
 ```
 pulse [--config-dir DIR] [-v] <command>
-pulse ingest   [--since DATE] [--until DATE]
+pulse ingest   [--since DATE] [--until DATE] [--source file|play_public]
 pulse audit    [--fixtures-dir DIR]
 pulse themes   discover | approve | show
 pulse classify [--allow-large]
@@ -597,7 +606,7 @@ Every command that writes takes a lock file (`data/.lock`) holding its process i
 
 | # | Decision | Proposed default |
 | --- | --- | --- |
-| 1 | How to obtain Play Store reviews without owner access | `file_import` of a public export. The public-listing reader stays off until its ToS status is checked. |
+| 1 | How to obtain Play Store reviews without owner access | **Settled 2026-12-05:** the `play_public` listing reader (§5.2), chosen by the project owner. `file_import` stays available for exports. |
 | 2 | Implementation language | Python 3.12 |
 | 3 | Which Google Docs and Gmail MCP servers to use, and run mode A or B | Mode A for the course demo, Mode B for scheduled runs |
 | 4 | One doc per week, or one living doc | One doc per week |

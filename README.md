@@ -2,7 +2,7 @@
 
 Turns public Groww **Play Store** reviews into a one-page weekly pulse: the top 3 themes, 3 verbatim user quotes and 3 action ideas, in 250 words or fewer. The pulse goes to a **Google Doc**, with a **Gmail draft** pointing to it, both created through MCP servers.
 
-> **Status:** Phases 0 and 1 are built: `pulse ingest` and `pulse audit` work. The other commands print "not implemented yet" until their phase lands. See the [implementation plan](Docs/implementation-plan.md).
+> **Status:** Phases 0 and 1 are done: `pulse ingest` downloads the public Groww reviews and `pulse audit` checks them for PII. The other commands print "not implemented yet" until their phase lands. See the [implementation plan](Docs/implementation-plan.md).
 
 ## Docs
 
@@ -32,7 +32,7 @@ Then create your local config (these copies are git-ignored):
 
 | Command | What it does | Phase |
 | --- | --- | --- |
-| `pulse ingest [--since] [--until]` | Import the Play Store export from `data/imports/play/`, strip PII, store in SQLite | 1 ✅ |
+| `pulse ingest [--since] [--until] [--source]` | Fetch public Play Store reviews (or import an export), strip PII, store in SQLite | 1 ✅ |
 | `pulse audit` | Check the database and `out/` for PII, and test fixtures for the synthetic marker | 1 ✅ |
 | `pulse themes discover \| approve \| show` | Propose, approve and show the 3–5 themes | 2 |
 | `pulse classify [--allow-large]` | Assign new reviews to themes | 2 |
@@ -42,16 +42,24 @@ Then create your local config (these copies are git-ignored):
 
 Run any of them with `uv run pulse ...`. Global options: `--config-dir` (default `config`) and `-v` for progress logs.
 
-### Importing reviews
+### Getting reviews
 
-Put the Play Store export (CSV, JSON or JSON Lines) in `data/imports/play/`, then map its column names under `[ingest.columns]` in `config/settings.toml`. Only the mapped columns are read; author names, avatars and developer replies are never touched. Dates without a time zone are read as `ingest.source_timezone` and stored as IST dates.
+`[ingest] source` in `config/settings.toml` picks where reviews come from. Override it for one run with `--source`.
+
+**`play_public` (the default in the example settings).** Reads the public, logged-out Groww review listing, newest first, at about one request a second. It stops once it has covered the 12-week window.
 
 ```
-uv run pulse ingest
+uv run pulse ingest --source play_public
 uv run pulse audit
 ```
 
+A full 12-week fetch is about 11,000 reviews and takes around 90 seconds. The run stops and stores nothing if a page keeps failing. Author names, avatars and developer replies are never read.
+
+**`file`.** Put the Play Store export (CSV, JSON or JSON Lines) in `data/imports/play/`, then map its column names under `[ingest.columns]` in `config/settings.toml`. Only the mapped columns are read; author names, avatars and developer replies are never touched. Dates without a time zone are read as `ingest.source_timezone` and stored as IST dates. Then run `uv run pulse ingest --source file`.
+
 `pulse ingest` prints counts only (read, kept, redacted, skipped by reason), never review text. Re-running it is safe.
+
+To look at the stored reviews, open `data/pulse.db` in a SQLite viewer such as [DB Browser for SQLite](https://sqlitebrowser.org/) and browse the `reviews` table. Text there is already scrubbed. Reviewer names and ids are never stored.
 
 ### Test data
 

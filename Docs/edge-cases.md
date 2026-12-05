@@ -44,6 +44,11 @@
 | ING-23 | Reviews arrive late: Tuesday's import adds reviews for a week published Monday | Ingest and classify them. The published pulse stays as it was unless that week is re-run on purpose (see PUB-13). | `cli.py` | 1, 4 |
 | ING-24 | The import is unexpectedly huge (for example 100k rows) | Ingest is cheap, so it goes ahead. `pulse classify` stops before any LLM call when more than `max_reviews_per_run` reviews need classifying, unless `--allow-large` is passed. **[gap]** | `classify.py` | 2 |
 | ING-25 | The same text is posted by many accounts in one week (copy-paste campaign or review-bombing) | Count each one, since they're separate reviews. Flag `possible_campaign` in the manifest when 10 or more near-identical texts appear. Only one of them can be a quote candidate. | `rank.py`, `quotes.py` | 3 |
+| ING-26 | `play_public`: a page request fails (network error, timeout, HTTP 5xx, rate limit) | Retry up to 3 times with growing pauses. If it still fails, stop the run. Ingest is one transaction, so nothing from that run is stored. Never treat a failure as the end of the listing. | `play_public.py` | 1 |
+| ING-27 | `play_public`: the listing response has an unexpected shape (Play changed its format) | Stop the run with a message naming the shape problem, never the response body. Store nothing. | `play_public.py` | 1 |
+| ING-28 | `play_public`: the `max_reviews` cap is hit before the window start | Keep what was fetched. Warn with the oldest date reached, so the earliest weeks are known to be incomplete. | `play_public.py`, `cli.py` | 1 |
+| ING-29 | `play_public`: the listing runs out before the window start (an app with few reviews) | Stop normally. This isn't an error. | `play_public.py` | 1 |
+| ING-30 | `play_public`: the listing carries author names, avatars and developer replies | Pick only the id, rating, text, timestamp and app version from each review. Identity fields are never read into memory. | `play_public.py` | 1 |
 
 ---
 
@@ -208,6 +213,7 @@
 | SEC-01 | A secret is pasted into `settings.toml` or `mcp.toml` | Only placeholders are committed. `pulse audit` and CI search for key-like strings. | CI | 0 |
 | SEC-02 | Review text starts with `=`, `+`, `-` or `@` (spreadsheet formula injection) | Not a risk in v1, since no CSV is exported. If an export is added later, prefix those cells with `'`. | — | 6 |
 | SEC-03 | Google credentials end up in the repo | Never allowed. They live only in the MCP server's config. CI searches for client-id and token patterns. | CI | 4 |
+| SEC-04 | A dependency switches off TLS certificate checks when imported (`google-play-scraper` does this) | Restore Python's default HTTPS context right after the import, and send `play_public` requests with an explicit verifying context | `play_public.py` | 1 |
 
 ---
 

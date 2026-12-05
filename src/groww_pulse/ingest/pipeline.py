@@ -12,11 +12,12 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
-from groww_pulse.config import Settings
+from groww_pulse.config import ColumnMapping, Settings
 from groww_pulse.ingest.base import IngestError, SourceAdapter
 from groww_pulse.ingest.file_import import (
     MAX_TEXT_LENGTH,
@@ -85,6 +86,24 @@ def ensure_salt(conn: sqlite3.Connection, salt: str | None) -> None:
 
 # --- pipeline ------------------------------------------------------------------------------
 
+Source = Literal["file", "play_public"]
+
+
+def make_adapter(settings: Settings, source: Source | None = None) -> SourceAdapter:
+    """Build the adapter for `source`, defaulting to `[ingest] source` in settings.toml."""
+    source = source or settings.ingest.source
+    if source == "play_public":
+        from groww_pulse.ingest.play_public import PlayPublicAdapter
+
+        return PlayPublicAdapter(
+            settings.app.play_package_id,
+            lang=settings.app.locale.split("_")[0],
+            country=settings.app.country,
+            settings=settings.ingest.play_public,
+            local_tz=ZoneInfo(settings.window.timezone),
+        )
+    return FileImportAdapter(settings.ingest.imports_dir)
+
 
 def default_window(today: date, corpus_weeks: int) -> tuple[date, date]:
     """The rolling corpus: the `corpus_weeks * 7` days ending today, inclusive."""
@@ -111,10 +130,12 @@ def run_ingest(
     if since > until:
         raise IngestError(f"--since {since} is after --until {until}")
 
-    adapter = adapter or FileImportAdapter(settings.ingest.imports_dir)
+    adapter = adapter or make_adapter(settings)
     stats = IngestStats(since=since, until=until)
     ingested_at = datetime.now(UTC)
-    columns = settings.ingest.columns
+    # Adapters with their own field names emit ISO 8601 dates; export files use settings.
+    columns = adapter.columns or settings.ingest.columns
+    date_format = None if adapter.columns else settings.ingest.date_format
 
     with conn:  # one transaction: a failed run stores nothing
         for raw in adapter.fetch(since, until):
@@ -129,7 +150,14 @@ def run_ingest(
                 stats.files.append(raw.source_file)
             stats.read += 1
             outcome = _build_review(
-                raw, settings, salt, since, until, today, source_tz, local_tz, ingested_at
+                raw,
+                settings,
+                columns,
+                date_format,
+                salt,
+                (since, until, today),
+                (source_tz, local_tz),
+                ingested_at,
             )
             if isinstance(outcome, str):
                 stats.skipped[outcome] += 1
@@ -164,16 +192,17 @@ def run_ingest(
 def _build_review(
     raw: RawReview,
     settings: Settings,
+    columns: ColumnMapping,
+    date_format: str | None,
     salt: str,
-    since: date,
-    until: date,
-    today: date,
-    source_tz: tzinfo,
-    local_tz: tzinfo,
+    window: tuple[date, date, date],
+    zones: tuple[tzinfo, tzinfo],
     ingested_at: datetime,
 ) -> Review | str:
     """Turn one raw row into a scrubbed Review, or return the reason it was skipped."""
-    fields = extract(raw, settings.ingest.columns)
+    since, until, today = window
+    source_tz, local_tz = zones
+    fields = extract(raw, columns)
 
     app_id = (fields["app_id"] or "").strip()
     if app_id and app_id != settings.app.play_package_id:
@@ -185,7 +214,7 @@ def _build_review(
     rating = parse_rating(fields["rating"])
     if rating is None:
         return "bad_rating"
-    review_date = parse_date(fields["date"], settings.ingest.date_format, source_tz, local_tz)
+    review_date = parse_date(fields["date"], date_format, source_tz, local_tz)
     if review_date is None:
         return "bad_date"
     if review_date > today:
