@@ -95,7 +95,22 @@ class IngestSettings(_Strict):
 
 class LLMSettings(_Strict):
     model: str = "claude-opus-5-5"
-    max_reviews_per_run: int = Field(5000, ge=1)
+    max_reviews_per_run: int = Field(5000, ge=1)  # pulse classify cap (ING-24)
+    discover_sample_size: int = Field(400, ge=50, le=2000)
+    classify_batch_size: int = Field(50, ge=5, le=100)  # reviews per request
+    sync_threshold: int = Field(200, ge=0)  # below this, no Message Batch
+    batch_wait_minutes: int = Field(60, ge=0)  # then exit; the next run resumes (CLS-08)
+
+
+Language = Literal["en", "hi", "hinglish", "unknown"]
+
+
+class AnalysisSettings(_Strict):
+    """Which stored reviews themes and classification look at (architecture §8.0)."""
+
+    min_words: int = Field(9, ge=1)  # "more than 8 words"
+    languages: list[Language] = Field(default_factory=lambda: ["en"], min_length=1)
+    min_latin_share: float = Field(0.9, ge=0, le=1)  # of letters, for "en" reviews
 
 
 class PathSettings(_Strict):
@@ -114,6 +129,7 @@ class Settings(_Strict):
     window: WindowSettings = WindowSettings()
     ingest: IngestSettings = IngestSettings()
     llm: LLMSettings = LLMSettings()
+    analysis: AnalysisSettings = AnalysisSettings()
     paths: PathSettings = PathSettings()
     # Optional until Phase 4: ingest and compose don't need a recipient. The publish
     # pre-flight (architecture §10.1, G12) requires it.
@@ -123,17 +139,30 @@ class Settings(_Strict):
 # --- themes.yaml ---------------------------------------------------------------------------
 
 
+def _not_blank(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("must not be empty")
+    return value
+
+
+NonBlank = Annotated[str, AfterValidator(_not_blank)]
+
+
 class Theme(_Strict):
-    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
-    name: str = Field(min_length=1)
-    description: str = Field(min_length=1)
-    inclusion_rules: list[str] = []
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
+    name: NonBlank
+    description: NonBlank
+    inclusion_rules: list[NonBlank] = []
 
 
 class Taxonomy(_Strict):
-    """An approved taxonomy: 3-5 themes with unique ids (architecture §8.1, G5)."""
+    """An approved taxonomy: 3-5 themes with unique ids (architecture §8.1, G5).
 
-    taxonomy_ver: int = Field(ge=1)
+    A discovery proposal has no version yet; `pulse themes approve` assigns one.
+    """
+
+    taxonomy_ver: int | None = Field(default=None, ge=1)
     themes: list[Theme] = Field(min_length=3, max_length=5)
 
     @field_validator("themes")

@@ -12,7 +12,7 @@
 | --- | --- | --- | --- | --- |
 | 0 | Project setup | — | 1 day | Done |
 | 1 | Ingest, privacy and store | M1 | 3 days | Done (2026-12-05): 10,761 real reviews over 12 weeks, audit clean |
-| 2 | Themes and classification | M2 | 4 days | Not started |
+| 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on Anthropic credentials and theme approval |
 | 3 | Rank, quotes, compose and validate | M3 | 4 days | Not started |
 | 4 | Publish through MCP | M4 | 3 days | Not started |
 | 5 | Schedule and hardening | M5 | 2 days | Not started |
@@ -40,7 +40,7 @@ These come from architecture §15. Each one has a phase that can't start, or can
 | --- | --- | --- | --- |
 | 2 | Implementation language | Phase 0 | Python 3.12 |
 | 1 | How to get Play Store reviews without owner access | Phase 1 (real data) | **Settled 2026-12-05:** the `play_public` listing reader (architecture §5.2); `file_import` stays available |
-| 6 | Hindi and Hinglish handling | Phase 3 | Classify all; quotes English or readable Hinglish only |
+| 6 | Hindi and Hinglish handling | Phase 2 | **Settled 2026-12-05:** analyse English reviews with more than 8 words only (architecture §8.0) |
 | 3 | Which Google Docs and Gmail MCP servers, Mode A or B | Phase 4 | Mode A for the demo, Mode B for scheduled runs |
 | 4 | One doc per week or one living doc | Phase 4 | One doc per week |
 | 5 | Draft recipient alias | Phase 4 | Personal alias in `settings.toml`, not committed if personal |
@@ -120,6 +120,8 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
 ## Phase 2 — Themes and classification (M2)
 
 **Goal:** a human-approved taxonomy of at most 5 themes, with every review in the window assigned to a theme or left unassigned.
+
+**Scope decision (2026-12-05):** Phase 2 works on the **analysis corpus** only: English reviews with more than 8 words (architecture §8.0). On the current data that's 1,387 of 10,761 reviews. Shorter, emoji-only, Hindi and Hinglish reviews stay stored but aren't themed. "Every review" and the 80% target below refer to this corpus.
 
 ### Tasks
 

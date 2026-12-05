@@ -39,13 +39,14 @@ def test_reviews_table_has_no_identity_columns(db):
 def test_OPS_05_backup_before_migration(tmp_path, monkeypatch):
     path = tmp_path / "data" / "pulse.db"
     dbmod.connect(path).close()
-    monkeypatch.setitem(dbmod.MIGRATIONS, 2, "CREATE TABLE extra (x INTEGER);")
+    current = dbmod.schema_version()
+    monkeypatch.setitem(dbmod.MIGRATIONS, current + 1, "CREATE TABLE extra (x INTEGER);")
     conn = dbmod.connect(path)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == current + 1
     finally:
         conn.close()
-    backups = list((tmp_path / "data" / "backups").glob("pulse-v1-*.db"))
+    backups = list((tmp_path / "data" / "backups").glob(f"pulse-v{current}-*.db"))
     assert len(backups) == 1
 
 

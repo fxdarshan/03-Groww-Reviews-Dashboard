@@ -2,7 +2,7 @@
 
 > Source brief: [problem-statement.md](problem-statement.md). This document describes **how** we build it. Where this file and the brief disagree, the brief wins and this file gets updated.
 
-**Status:** Draft v1.1 · **Last updated:** 2026-11-30 · v1.1 adds the design decisions G1–G14 from [edge-cases.md](edge-cases.md) §12
+**Status:** Draft v1.2 · **Last updated:** 2026-12-05 · v1.1 added the design decisions G1–G14 from [edge-cases.md](edge-cases.md) §12; v1.2 adds the analysis corpus (§8.0) and the Phase 2 details in §8.1–§8.2
 
 > **Scope:** v1 uses **Google Play Store reviews only**. Apple App Store reviews are deferred (see §5.1).
 
@@ -114,10 +114,14 @@ The design rests on three principles:
 │   │   └── audit.py               # `pulse audit`: database, outputs, fixture markers
 │   ├── store/
 │   │   ├── db.py                  # SQLite schema + migrations
+│   │   ├── analysis.py            # themes, assignments and jobs queries
 │   │   └── models.py              # Pydantic models (Review, Theme, Assignment, Run)
 │   ├── analyze/
-│   │   ├── discover.py            # theme discovery (LLM)
-│   │   ├── classify.py            # review → theme (LLM, batched)
+│   │   ├── corpus.py              # the analysis corpus filter (§8.0)
+│   │   ├── weeks.py               # ISO weeks in Asia/Kolkata
+│   │   ├── discover.py            # theme discovery (LLM) + approval gate
+│   │   ├── classify.py            # review → theme (LLM, batched, resumable)
+│   │   ├── evaluate.py            # `pulse eval classify`
 │   │   └── rank.py                # weekly counts, ratings, WoW deltas
 │   ├── compose/
 │   │   ├── quotes.py              # candidate quote selection (code)
@@ -129,7 +133,7 @@ The design rests on three principles:
 │   │   └── gmail.py               # Gmail draft publisher
 │   └── llm/
 │       ├── client.py              # Anthropic client, retries, refusal handling, usage logging
-│       └── prompts/               # versioned prompt templates
+│       └── prompts.py             # versioned prompt templates
 ├── scripts/
 │   └── make_synthetic_fixtures.py # regenerates the synthetic test CSV
 ├── tests/
@@ -238,6 +242,7 @@ CREATE TABLE themes (
   description  TEXT NOT NULL,
   taxonomy_ver INTEGER NOT NULL,
   active       INTEGER NOT NULL DEFAULT 1,
+  inclusion_rules TEXT NOT NULL DEFAULT '[]', -- JSON list; added in schema v2
   PRIMARY KEY (theme_id, taxonomy_ver)       -- ids carry over between versions (THM-06)
 );
 
@@ -284,12 +289,23 @@ The schema version is tracked with `PRAGMA user_version`, and `pulse.db` is copi
 
 ## 8. Analysis pipeline
 
+### 8.0 The analysis corpus
+
+Ingest keeps every public review in the 12-week window. Discovery, classification and (from Phase 3) ranking look only at the **analysis corpus**: reviews with enough text to have a topic. This was decided by the project owner on 2026-12-05. It is set under `[analysis]` in `settings.toml`:
+
+- `languages = ["en"]`: English only. Hindi, Hinglish and emoji-only (`unknown`) reviews are left out.
+- `min_words = 9`: **more than 8 words**. A word is a whitespace-separated token with at least one letter or digit, so emoji don't count.
+- `min_latin_share = 0.9`: at least 90% of an English review's letters must be Latin. This catches other scripts the light language tagger labels `en`.
+
+Reviews outside the corpus stay in the database and can be brought in later by changing the settings. On the first real corpus (2026-12-05), 1,387 of 10,761 reviews qualified, about 115 a week. They lean negative (581 are 1★ and 500 are 5★), because short reviews are mostly praise.
+
 ### 8.1 Theme discovery (run once, then rarely)
 
-- **Input:** a stratified sample of about 400 scrubbed reviews from the 12-week corpus, balanced by star rating.
+- **Input:** a sample of 400 reviews (`discover_sample_size`) from the analysis corpus, as even across star ratings as the corpus allows. A rating that runs out is made up by the others, and the seed is fixed, so a re-run picks the same sample. Reviews go in as JSON lines with short ids (`s001`...).
 - **LLM call:** `claude-opus-5-5`, effort `high`, structured output:
-  `{ themes: [{ theme_id, name, description, inclusion_rules, example_review_keys[] }] }` with `minItems: 3` and `maxItems: 5`.
-- **Human gate:** the result goes to `config/themes.proposed.yaml` as a **proposal**. Someone reviews and edits it, then runs `pulse themes approve`, which freezes it into `config/themes.yaml` as `taxonomy_ver = N`.
+  `{ themes: [{ theme_id, name, description, inclusion_rules, example_ids[] }] }`, with 3–5 themes enforced when the reply is validated. `example_ids` lists every sample review the model puts in each theme. That gives a rough coverage estimate for the person approving.
+- **Human gate:** the result goes to `config/themes.proposed.yaml` as a **proposal**, with the sample coverage in a comment header and no review text. `discover` won't overwrite an existing proposal without `--force`, so edits aren't lost. Someone reviews and edits it, then runs `pulse themes approve`. That stores the themes (including inclusion rules) as `taxonomy_ver = N`, retires the older versions and writes `config/themes.yaml`. Re-approving an unchanged file creates no new version.
+- **The database is the source of truth (THM-05):** classification reads the approved version from the database. `pulse themes show` warns when `config/themes.yaml` differs from it.
 - **Approve rules (G5):** `approve` rejects fewer than 3 or more than 5 themes, duplicate ids and empty descriptions. The pulse always shows 3 themes, so the taxonomy needs at least 3.
 - **Why freeze it:** a stable taxonomy makes week-over-week trends meaningful. If themes changed every week, trend arrows would mean nothing.
 - **When to re-discover:** manually, or the pipeline warns when more than 20% of the week's reviews are unassigned.
@@ -301,15 +317,22 @@ Candidate themes for Groww. These are seeds for discovery, not a fixed list:
 
 ### 8.2 Classification (weekly, new reviews only)
 
-- **Input:** reviews with no assignment for the current `taxonomy_ver`.
-- **LLM call:** `claude-opus-5-5`, effort `low`, sent through the **Message Batches API**. Each request holds about 50 reviews and returns:
-  `[{ review_key, theme_id | null, sentiment, confidence }]`.
+- **Input:** analysis-corpus reviews in the 12-week window with no assignment for the current `taxonomy_ver`. A new taxonomy version therefore reclassifies the whole corpus (THM-07).
+- **LLM call:** `claude-opus-5-5`, effort `low`, sent through the **Message Batches API**. Each request holds 50 reviews (`classify_batch_size`) as JSON lines with short per-request ids (`r1`...`r50`), and returns:
+  `[{ id, theme_id | null, sentiment, confidence }]`. Code maps the short ids back to `review_key`; the 64-character keys are never sent.
 - **Prompt caching:** the system prompt and frozen taxonomy are the stable prefix. Only the review payload changes between requests.
 - **Guards:**
   - Any `theme_id` outside the active taxonomy is treated as `null`.
   - Any `review_key` that wasn't in the request is discarded.
   - Batch results are matched by `custom_id`, never by position.
-- **Small runs:** under about 200 reviews, use normal synchronous calls instead of a batch.
+- **Small runs:** under 200 reviews (`sync_threshold`), use normal synchronous calls instead of a batch.
+- **Failures inside a run:**
+  - A missing review gets one more try, then is stored as unassigned (CLS-02).
+  - A cut-off (`max_tokens`), refused or malformed reply is split in half and retried until single reviews are isolated (CLS-05, CLS-06). A single review that still fails is stored as unassigned.
+  - Batch requests that errored, expired or came back refused are redone synchronously, where the server-side refusal fallback is available (Batches can't carry `fallbacks`).
+  - A failed review's row has no sentiment or confidence. That tells it apart from a review the model judged to fit no theme.
+  - API outages and credential errors stop the run. Results already stored stay, and a re-run sends only what's left.
+- **Waiting:** `pulse classify` polls the batch for up to `batch_wait_minutes` (default 60). After that, or straight away with `--no-wait`, it exits and the next run collects the batch (CLS-08).
 - **Run-size cap (G2):** if more than `max_reviews_per_run` (in `settings.toml`) reviews need classifying, stop before any LLM call unless `--allow-large` is passed. This prevents a surprise cost spike from an oversized import.
 - **Crash recovery (G6):** each batch is written to the `jobs` table before the pipeline waits on it. The next run collects finished batches by id instead of submitting them again.
 
@@ -492,9 +515,10 @@ Both modes publish the same validated `pulse.md`, so the content is identical ei
 ```
 pulse [--config-dir DIR] [-v] <command>
 pulse ingest   [--since DATE] [--until DATE] [--source file|play_public]
-pulse audit    [--fixtures-dir DIR]
-pulse themes   discover | approve | show
-pulse classify [--allow-large]
+pulse audit    [--fixtures-dir DIR ...]
+pulse themes   discover [--sample-size N] [--seed N] [--force] | approve [--file PATH] | show
+pulse classify [--allow-large] [--no-wait]
+pulse eval     classify [--file tests/eval/classify_labeled.csv]
 pulse compose  --week 2026-W48
 pulse publish  --week 2026-W48 [--dry-run] [--force-new-draft]
 pulse run      --week 2026-W48 [--until validate] [--dry-run]
@@ -611,5 +635,5 @@ Every command that writes takes a lock file (`data/.lock`) holding its process i
 | 3 | Which Google Docs and Gmail MCP servers to use, and run mode A or B | Mode A for the course demo, Mode B for scheduled runs |
 | 4 | One doc per week, or one living doc | One doc per week |
 | 5 | Draft recipient | A personal alias, set in `settings.toml` and never committed if personal |
-| 6 | Hindi and Hinglish reviews | Classify all of them. Quotes in v1 are English or readable Hinglish only, kept verbatim and never translated. |
+| 6 | Hindi and Hinglish reviews | **Settled 2026-12-05:** analysis uses English reviews with more than 8 words only (§8.0). Hindi, Hinglish and emoji-only reviews are stored but not themed or quoted. |
 | 7 | When to add App Store reviews | Deferred; revisit after M5 (§5.1) |

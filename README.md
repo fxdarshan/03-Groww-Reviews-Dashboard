@@ -2,7 +2,7 @@
 
 Turns public Groww **Play Store** reviews into a one-page weekly pulse: the top 3 themes, 3 verbatim user quotes and 3 action ideas, in 250 words or fewer. The pulse goes to a **Google Doc**, with a **Gmail draft** pointing to it, both created through MCP servers.
 
-> **Status:** Phases 0 and 1 are done: `pulse ingest` downloads the public Groww reviews and `pulse audit` checks them for PII. The other commands print "not implemented yet" until their phase lands. See the [implementation plan](Docs/implementation-plan.md).
+> **Status:** Phases 0 and 1 are done, and Phase 2 (themes and classification) is built. `pulse ingest` downloads the public Groww reviews, `pulse audit` checks them for PII, and `pulse themes` / `pulse classify` theme them with Claude. The other commands print "not implemented yet" until their phase lands. See the [implementation plan](Docs/implementation-plan.md).
 
 ## Docs
 
@@ -26,7 +26,7 @@ Then create your local config (these copies are git-ignored):
 1. Copy `config/settings.example.toml` to `config/settings.toml` and set `draft_recipient`.
 2. Copy `config/mcp.example.toml` to `config/mcp.toml` and point it at your Google Docs and Gmail MCP servers (from Phase 4).
 3. Copy `.env.example` to `.env` and set `PULSE_SALT` to a long random string. Never change it afterwards.
-4. Anthropic credentials come from `ANTHROPIC_API_KEY` or an `ant auth login` profile.
+4. Anthropic credentials (needed from Phase 2): sign in with `ant auth login`, or put `ANTHROPIC_API_KEY=...` in `.env`. Keys are created at https://platform.claude.com/settings/keys. Usage is billed to that Console organization.
 
 ## Commands
 
@@ -34,8 +34,9 @@ Then create your local config (these copies are git-ignored):
 | --- | --- | --- |
 | `pulse ingest [--since] [--until] [--source]` | Fetch public Play Store reviews (or import an export), strip PII, store in SQLite | 1 ✅ |
 | `pulse audit` | Check the database and `out/` for PII, and test fixtures for the synthetic marker | 1 ✅ |
-| `pulse themes discover \| approve \| show` | Propose, approve and show the 3–5 themes | 2 |
-| `pulse classify [--allow-large]` | Assign new reviews to themes | 2 |
+| `pulse themes discover \| approve \| show` | Propose, approve and show the 3–5 themes | 2 ✅ |
+| `pulse classify [--allow-large] [--no-wait]` | Assign new reviews to themes with Claude | 2 ✅ |
+| `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
 | `pulse compose --week 2026-W48` | Rank, pick quotes, write and validate the note | 3 |
 | `pulse publish --week 2026-W48 [--dry-run]` | Google Doc and Gmail draft through MCP | 4 |
 | `pulse run [--until validate]` | The whole pipeline for one week | 5 |
@@ -64,6 +65,21 @@ To look at the stored reviews, open `data/pulse.db` in a SQLite viewer such as [
 ### Test data
 
 `tests/fixtures/play_reviews_synthetic.csv` is invented data with planted fake PII. Regenerate it with `uv run python scripts/make_synthetic_fixtures.py`. Every CSV fixture must start with `# SYNTHETIC`, and CI runs `pulse audit` to enforce it.
+
+### Themes and classification
+
+Only the **analysis corpus** is themed: English reviews with more than 8 words (`[analysis]` in `settings.toml`). Other reviews stay stored but aren't themed.
+
+```
+uv run pulse themes discover     # Claude proposes 3-5 themes -> config/themes.proposed.yaml
+# review and edit config/themes.proposed.yaml
+uv run pulse themes approve      # freezes it as taxonomy v1 (database + config/themes.yaml)
+uv run pulse classify            # assigns every corpus review; re-runs only send new ones
+uv run pulse themes show         # themes with review counts
+uv run pulse eval classify       # accuracy on tests/eval/classify_labeled.csv
+```
+
+Each command prints its Claude token usage and an estimated cost.
 
 ## Development
 

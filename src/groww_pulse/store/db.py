@@ -81,6 +81,10 @@ CREATE TABLE jobs (
   created_at   TIMESTAMP NOT NULL
 );
 """,
+    2: """
+ALTER TABLE themes ADD COLUMN inclusion_rules TEXT NOT NULL DEFAULT '[]';
+CREATE INDEX idx_assignments_ver ON assignments (taxonomy_ver, theme_id);
+""",
 }
 
 UpsertResult = Literal["inserted", "updated", "unchanged"]

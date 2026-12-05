@@ -92,6 +92,8 @@
 | THM-08 | More than 20% of the week is unassigned | Warn in the run summary and manifest. Suggest re-discovery. | `classify.py` | 2 |
 | THM-09 | A mostly positive week, where the taxonomy only covers complaint areas | Praise lands in "unassigned" and the unassigned rate rises. Consider a praise theme inside the five-theme limit at re-discovery. | human gate | 2 |
 | THM-10 | A review covers several topics ("KYC slow **and** withdrawals stuck") | v1 assigns one primary theme. This is a documented limitation. | `classify.py` | 2 |
+| THM-11 | A review is too short, not English, or emoji only | It stays in the database but is left out of the analysis corpus (architecture §8.0): not sampled, classified, ranked or quoted. | `corpus.py` | 2 |
+| THM-12 | `pulse themes discover` runs again while a hand-edited proposal exists | Refuse unless `--force` is passed, so edits aren't overwritten | `cli.py` | 2 |
 
 ---
 

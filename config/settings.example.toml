@@ -36,6 +36,15 @@ request_delay_seconds = 1.0  # pause between requests (at least 0.5)
 [llm]
 model = "claude-opus-5-5"
 max_reviews_per_run = 5000   # pulse classify stops above this unless --allow-large
+discover_sample_size = 400   # reviews sampled for pulse themes discover, balanced by rating
+classify_batch_size = 50     # reviews per classification request
+sync_threshold = 200         # below this many reviews, no Message Batch
+batch_wait_minutes = 60      # then pulse classify exits; the next run collects the batch
+
+[analysis]                   # which stored reviews themes and classification look at
+min_words = 9                # more than 8 words
+languages = ["en"]           # en, hi, hinglish, unknown (emoji-only)
+min_latin_share = 0.9        # share of Latin letters an "en" review needs
 
 [paths]
 data_dir = "data"
