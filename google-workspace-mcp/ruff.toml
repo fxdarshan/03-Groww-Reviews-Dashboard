@@ -1,0 +1,11 @@
+# Lint settings for this project (optional tool: pip install ruff, then `ruff check .`).
+line-length = 100
+target-version = "py311"
+src = [".", "tests"]
+extend-exclude = [".venv"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[lint.isort]
+known-first-party = ["server", "google_auth", "gmail_service", "docs_service", "errors", "conftest"]

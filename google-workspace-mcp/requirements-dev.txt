@@ -1,0 +1,3 @@
+# Test dependencies (includes the runtime ones).
+-r requirements.txt
+pytest>=8,<10

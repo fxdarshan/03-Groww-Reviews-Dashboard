@@ -1,0 +1,7 @@
+# Runtime dependencies. Bounded to the current major versions.
+mcp>=2.3,<3
+google-api-python-client>=2.100,<3
+google-auth>=2.23,<3
+google-auth-oauthlib>=1.1,<2
+google-auth-httplib2>=0.2,<1
+httplib2>=0.22,<1

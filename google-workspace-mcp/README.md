@@ -1,0 +1,366 @@
+# Google Workspace MCP Server (Gmail send + Google Docs append)
+
+A small local **MCP server** for **Claude Desktop**. It lets Claude do two things with **your own Google account**:
+
+| Tool | What it does |
+| --- | --- |
+| `send_email` | Sends a plain-text email from your Gmail account (one address each in To, Cc, Bcc). |
+| `append_to_google_doc` | Adds plain text as a new paragraph at the end of an existing Google Doc. Existing text is never changed. |
+
+It uses the official Gmail API and Google Docs API with Google OAuth 2.0, and asks for only two permissions: **send email** (`gmail.send`) and **Google Docs** (`documents`). It cannot read your inbox, delete anything or browse your Drive.
+
+Claude always shows you the exact email or text and asks for your confirmation before it calls a tool. Claude Desktop also asks you to approve each tool call.
+
+- Design: [Docs/architecture.md](Docs/architecture.md)
+- Brief: [Docs/problem-statement.md](Docs/problem-statement.md)
+- Manual test steps: [Docs/manual-test-checklist.md](Docs/manual-test-checklist.md)
+
+---
+
+## Contents
+
+1. [Project files](#1-project-files)
+2. [Install Python and the project](#2-install-python-and-the-project)
+3. [Google Cloud setup (one time)](#3-google-cloud-setup-one-time)
+4. [Sign in to Google (one time)](#4-sign-in-to-google-one-time)
+5. [Connect to Claude Desktop](#5-connect-to-claude-desktop)
+6. [Using the tools](#6-using-the-tools)
+7. [How results and errors look](#7-how-results-and-errors-look)
+8. [Security notes and revoking access](#8-security-notes-and-revoking-access)
+9. [Troubleshooting](#9-troubleshooting)
+10. [Running the tests](#10-running-the-tests)
+
+---
+
+## 1. Project files
+
+```text
+google-workspace-mcp/
+├── server.py              # MCP server, the two tools, and the --auth / --check commands
+├── google_auth.py         # OAuth: token load/refresh/save, sign-in flow, API clients
+├── gmail_service.py       # email checks, MIME message, Gmail users.messages.send
+├── docs_service.py        # document ID + text checks, Docs documents.get / batchUpdate
+├── errors.py              # error codes, Google error mapping, secret redaction
+├── requirements.txt       # runtime dependencies (bounded versions)
+├── requirements-dev.txt   # + pytest
+├── pytest.ini, ruff.toml  # test and lint settings
+├── .gitignore             # keeps credentials, tokens and .venv out of git
+├── credentials/           # put client_secret.json here; token.json is created here
+│   └── .gitkeep
+├── Docs/
+│   ├── architecture.md
+│   ├── problem-statement.md
+│   └── manual-test-checklist.md
+└── tests/                 # pytest suite (no real Google calls)
+```
+
+---
+
+## 2. Install Python and the project
+
+You need **Python 3.11 or newer**.
+
+**Windows**
+
+1. Install Python from [python.org/downloads](https://www.python.org/downloads/). In the installer, tick **Add python.exe to PATH**.
+2. Open **PowerShell** in the `google-workspace-mcp` folder and run:
+
+```powershell
+python --version
+```
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+**macOS / Linux**
+
+```bash
+python3 --version
+python3 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+```
+
+You do not need to "activate" the virtual environment: every command here calls the Python inside `.venv` directly. (If you prefer, activate it with `.\.venv\Scripts\Activate.ps1` on Windows or `source .venv/bin/activate` on macOS/Linux, and then use plain `python`.)
+
+---
+
+## 3. Google Cloud setup (one time)
+
+You create your own small Google Cloud project so that the sign-in belongs to you. It is free for this use.
+
+1. **Create a project.** Go to [console.cloud.google.com](https://console.cloud.google.com/). In the project picker at the top, choose **New project**, give it a name (for example `claude-workspace-mcp`) and create it. Make sure it is selected.
+2. **Enable the two APIs.** Go to **APIs & Services → Library**. Search for **Gmail API** and click **Enable**. Do the same for **Google Docs API**.
+3. **Configure the OAuth consent screen.** Go to **APIs & Services → OAuth consent screen** (in newer consoles this is **Google Auth Platform**). Click **Get started** and fill in:
+   - **App name**: anything, for example `Claude Workspace MCP`.
+   - **User support email** and **developer contact email**: your address.
+   - **Audience / User type**: **External** (for a personal `@gmail.com` account). *Internal* only works inside a Google Workspace organisation.
+4. **Add yourself as a test user.** Under **Audience → Test users**, click **Add users** and enter the Google account you will use with Claude. Leave the publishing status as **Testing**.
+5. **(Optional) Declare the scopes.** Under **Data access**, add `https://www.googleapis.com/auth/gmail.send` and `https://www.googleapis.com/auth/documents`.
+6. **Create the OAuth client.** Go to **Clients** (or **APIs & Services → Credentials → Create credentials → OAuth client ID**). Choose application type **Desktop app**, give it a name and click **Create**.
+7. **Download the JSON.** Click **Download JSON** and save the file as:
+
+```text
+google-workspace-mcp/credentials/client_secret.json
+```
+
+The file name matters. This file is ignored by git; never commit or share it.
+
+> **Testing mode limit:** while your app is in **Testing**, Google expires the sign-in after **7 days**. When that happens the tools report `AUTH_REQUIRED` and you run the sign-in command again (section 4). This is normal for a personal proof of concept.
+
+---
+
+## 4. Sign in to Google (one time)
+
+Run this once in a terminal, in the `google-workspace-mcp` folder. It is also the "first run" check of the server.
+
+**Windows**
+
+```powershell
+.\.venv\Scripts\python.exe server.py --auth
+```
+
+**macOS / Linux**
+
+```bash
+./.venv/bin/python server.py --auth
+```
+
+What happens:
+
+1. Your browser opens a Google sign-in page. (If it does not, copy the link printed in the terminal into your browser.)
+2. Sign in with the account you added as a **test user**.
+3. Google warns *"Google hasn't verified this app"*. That is expected for your own testing app: click **Continue**.
+4. **Tick both boxes**: send email on your behalf, and see/edit your Google Docs. Click **Continue**.
+5. The browser says *Sign-in complete*. The terminal says `Signed in. Token saved to ...credentials\token.json`.
+
+Then check everything:
+
+```powershell
+.\.venv\Scripts\python.exe server.py --check
+```
+
+Every line should say `[OK]`, ending with `Ready for Claude Desktop.` The check does not send email or touch any document.
+
+The saved token (`credentials/token.json`) lets the server work without signing in each time. Access tokens are refreshed automatically. Keep the file private.
+
+---
+
+## 5. Connect to Claude Desktop
+
+### 5.1 Find your two absolute paths
+
+You need the full path to the virtual environment's Python and to `server.py`. In PowerShell, in the `google-workspace-mcp` folder:
+
+```powershell
+(Resolve-Path .\.venv\Scripts\python.exe).Path; (Resolve-Path .\server.py).Path
+```
+
+On macOS / Linux:
+
+```bash
+echo "$PWD/.venv/bin/python"; echo "$PWD/server.py"
+```
+
+### 5.2 Edit the Claude Desktop config
+
+In Claude Desktop open **Settings → Developer → Edit Config**. This opens `claude_desktop_config.json`, usually at:
+
+| OS | Path |
+| --- | --- |
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+
+Add the server under `mcpServers`, using **your** paths.
+
+**Windows** (in JSON every backslash is written twice):
+
+```json
+{
+  "mcpServers": {
+    "google-workspace": {
+      "command": "C:\\Users\\YOUR_NAME\\projects\\google-workspace-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\Users\\YOUR_NAME\\projects\\google-workspace-mcp\\server.py"]
+    }
+  }
+}
+```
+
+**macOS**:
+
+```json
+{
+  "mcpServers": {
+    "google-workspace": {
+      "command": "/Users/YOUR_NAME/projects/google-workspace-mcp/.venv/bin/python",
+      "args": ["/Users/YOUR_NAME/projects/google-workspace-mcp/server.py"]
+    }
+  }
+}
+```
+
+How to adjust it:
+
+- Replace both paths with the output of step 5.1. If your path contains spaces, that is fine inside the JSON string.
+- If the file already has an `mcpServers` block, add the `"google-workspace": { ... }` entry inside it (separated from the other entries by a comma). Do not add a second `mcpServers` block.
+- Using the `.venv` Python means no terminal has to stay open: Claude Desktop starts and stops the server itself.
+
+**Optional:** to keep the credential files somewhere else (for example a user-only folder), add an `env` block next to `args`:
+
+```json
+"env": {
+  "GWS_MCP_CLIENT_SECRET": "C:\\Users\\YOUR_NAME\\AppData\\Roaming\\google-workspace-mcp\\client_secret.json",
+  "GWS_MCP_TOKEN": "C:\\Users\\YOUR_NAME\\AppData\\Roaming\\google-workspace-mcp\\token.json"
+}
+```
+
+Set the same two environment variables in your terminal when you run `--auth` or `--check`, so they use the same files. `GWS_MCP_LOG_LEVEL=DEBUG` gives more detailed (still redacted) logs.
+
+### 5.3 Restart and verify
+
+1. **Fully quit** Claude Desktop (on Windows, also right-click its tray icon → Quit) and open it again.
+2. In a chat, open the tools / connectors menu (the slider or plug icon in the message box). You should see **google-workspace** with **send_email** and **append_to_google_doc**.
+3. If the server is missing or shows an error, see [Troubleshooting](#9-troubleshooting).
+
+---
+
+## 6. Using the tools
+
+Claude collects what it needs, shows you the exact email or text, and waits for your confirmation. Then Claude Desktop asks you to approve the tool call: choose **Allow once**. For `send_email`, avoid "Always allow", so that every email gets your explicit click.
+
+### Example prompts
+
+**Send an email**
+
+> Send an email to alex@example.com with the subject "Project update" and the body "The prototype is ready for review." Show me the complete email and ask me to confirm before sending it.
+
+**With CC and BCC**
+
+> Email test-recipient@example.com, cc my-alias@example.com and bcc archive@example.com. Subject: "Weekly check-in". Body: "All tasks are on track." Show me the full email first and wait for my yes.
+
+**Append to a Google Doc**
+
+> Append the following note to my Google Doc with ID `YOUR_DOCUMENT_ID`: "Prototype review completed on 30 November 2026." Show me the document ID and exact text, then ask me to confirm before appending it.
+
+**Using the document URL**
+
+> Add the line "Action item: share the demo recording" to https://docs.google.com/document/d/YOUR_DOCUMENT_ID/edit — show me exactly what you will append first.
+
+### Finding a document ID
+
+In `https://docs.google.com/document/d/1AbC...xyz/edit`, the ID is the part between `/d/` and `/edit` (`1AbC...xyz`). The tool also accepts the full Docs URL.
+
+### How appended text is placed (newline rule)
+
+- The text is always added as a **new paragraph at the very end** of the document (the first tab, if the document uses tabs).
+- If the document is **empty**, the text becomes its first line (no blank line before it).
+- **Trailing** line breaks in your text are dropped (they would only create empty paragraphs). Everything else, including inner line breaks, tabs and spaces, is kept exactly.
+- Existing text and formatting are never changed. The new paragraph takes the paragraph style of the previous last paragraph, which is normal Google Docs behaviour.
+- Text containing invisible control characters or private-use characters is rejected, because Google Docs would silently drop them and the result would differ from what you confirmed.
+
+### Limits (version 1)
+
+- One address in each of To, Cc and Bcc; bare addresses only (`alex@example.com`, not `Alex <alex@example.com>`).
+- Plain text only: no HTML, attachments, drafts, replies or forwards.
+- Append only: no creating, reading, searching, formatting or deleting documents.
+- Subject up to 998 characters, body up to 1,000,000 characters, appended text up to 100,000 characters.
+
+---
+
+## 7. How results and errors look
+
+On success the tool returns a short summary, for example `Email sent to alex@example.com. Gmail message ID 18c1f0a2b3d4e5f6.` or `Text appended to the end of 'Prototype notes' (1AbC...xyz).`
+
+On failure, Claude shows a message that starts with a code and says what to do next:
+
+| Code | Meaning |
+| --- | --- |
+| `INVALID_INPUT` | A field is missing, blank or malformed. Nothing was sent or changed. |
+| `CLIENT_SECRET_MISSING` / `CLIENT_SECRET_INVALID` | `credentials/client_secret.json` is missing, or is not a *Desktop app* client. |
+| `AUTH_REQUIRED` | No sign-in yet, or it expired or was revoked: run `server.py --auth`. |
+| `API_DISABLED` | The Gmail API or Google Docs API is not enabled in your Cloud project. |
+| `PERMISSION_DENIED` | Your account cannot edit that document (or Gmail refused the send). |
+| `INSUFFICIENT_SCOPE` | The saved sign-in is missing a permission: delete `token.json`, run `--auth`, tick both boxes. |
+| `NOT_FOUND` | No document with that ID, or it is not shared with you. |
+| `RATE_LIMITED` | Google quota reached. Wait and try again. |
+| `GOOGLE_API_ERROR` | Google rejected the request for another reason (shown in the message). |
+| `NETWORK_ERROR` | Google could not be reached. Nothing was sent or changed. |
+| `OUTCOME_UNKNOWN` | The connection dropped after the request was sent, so it may or may not have happened. See below. |
+| `INTERNAL_ERROR` | A bug in the server. Details are in the server log (secrets removed). |
+
+**`OUTCOME_UNKNOWN` — never retried automatically.** Retrying could send the same email twice or append the same text twice. So the server stops and tells you to check:
+
+- **Email:** open Gmail → **Sent** and look for the subject. If it is there, do not send again.
+- **Document:** open the document and look at the end. Retry only if the text is not there.
+
+---
+
+## 8. Security notes and revoking access
+
+- **Least privilege:** only `gmail.send` and `documents` are requested. No inbox reading, no Drive access. (Because of this, the server cannot look up your own email address; the preview says "your authorised Google account".)
+- **The sender is always you.** There is no "from" input.
+- **Secrets stay local.** `client_secret.json` and `token.json` live in `credentials/` (or the paths you set), are ignored by git, and are never included in tool results or logs. On macOS/Linux the token file is created readable by you only. On Windows, keep the project inside your own user folder.
+- **Logs** go to standard error, which Claude Desktop saves in its MCP log file. They never include email bodies, subjects, document text, full addresses, tokens or secrets.
+- **No automatic or scheduled actions.** Every send and append comes from a tool call that you approved.
+
+### Revoke access
+
+1. Open [myaccount.google.com/connections](https://myaccount.google.com/connections) (Google Account → **Security** → **Your connections to third-party apps & services**), choose your app, and click **Delete all connections** / **Remove access**.
+2. Delete the local token file: `credentials/token.json`.
+3. To use the server again later, run `server.py --auth`.
+
+To switch to a different Google account, delete `credentials/token.json` and run `--auth` again (the new account must be a test user).
+
+---
+
+## 9. Troubleshooting
+
+**Where are the logs?** Claude Desktop writes the server's standard error to:
+
+- Windows: `%APPDATA%\Claude\logs\mcp-server-google-workspace.log` (also `mcp.log` in the same folder)
+- macOS: `~/Library/Logs/Claude/mcp-server-google-workspace.log`
+
+**Settings → Developer** in Claude Desktop also shows whether the server is running.
+
+| Problem | Fix |
+| --- | --- |
+| The tools do not appear in Claude Desktop | Check the JSON is valid (no missing commas or braces) and both paths exist. Paths must be absolute and, on Windows, use `\\`. Fully quit and reopen Claude Desktop. Read the log file above. |
+| Log says `No module named 'mcp'` or `'googleapiclient'` | `command` is not the `.venv` Python, or the install did not finish. Point `command` at `.venv\Scripts\python.exe` and rerun `pip install -r requirements.txt` with that Python. |
+| `python` is not recognised (Windows) | Reinstall Python with **Add python.exe to PATH**, or use the `py` launcher: `py -3 -m venv .venv`. |
+| `CLIENT_SECRET_MISSING` | Save the downloaded JSON exactly as `credentials/client_secret.json` (watch out for a hidden `.json.json` extension on Windows). |
+| `CLIENT_SECRET_INVALID` | You created a *Web application* client. Create a new OAuth client of type **Desktop app** and download that one. |
+| Browser shows **Error 403: access_denied** | Your account is not a test user. Add it under **OAuth consent screen → Audience → Test users**, then run `--auth` again. |
+| Browser shows **This app is blocked** / `redirect_uri_mismatch` | The client is not a Desktop app client. Create a Desktop app client. |
+| `--auth` says not every permission was granted | Run `--auth` again and tick **both** boxes on the consent page. |
+| `--auth` times out | It waits 5 minutes. Run it again and finish the browser sign-in sooner. |
+| `AUTH_REQUIRED` after it worked before | The sign-in expired (7-day limit in Testing mode), was revoked, or your password changed. Delete `credentials/token.json` and run `--auth`. |
+| `API_DISABLED` | Enable the named API under **APIs & Services → Library** in the **same** project as your OAuth client. Wait a minute, then retry. |
+| `NOT_FOUND` for a document | Check the ID (between `/d/` and `/edit`) and that the document is shared with the signed-in account. |
+| `PERMISSION_DENIED` for a document | You can view but not edit it. Ask the owner for **Editor** access. |
+| `RATE_LIMITED` | Wait a few minutes. Gmail also has daily sending limits. |
+| `OUTCOME_UNKNOWN` | Check Gmail Sent or the end of the document before trying again (section 7). |
+| Server starts by hand but not from Claude | Claude Desktop does not start in the project folder. That is handled (paths are resolved from `server.py`), so the usual cause is a wrong path in the config or a different Python. Run `--check` with the exact `command` path from your config. |
+
+Running `server.py` with no options in a terminal starts the MCP server and waits for Claude's messages; it looks idle. Press `Ctrl+C` to stop it. Use `--check` to test setup instead.
+
+---
+
+## 10. Running the tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+The automated tests use fake Gmail and Docs clients and temporary credential folders. They never contact Google and never read your real `credentials/` files. One test starts the real server over stdio from another folder and checks that both tools are listed.
+
+Sending real email and editing a real document cannot be tested safely by automation. Follow [Docs/manual-test-checklist.md](Docs/manual-test-checklist.md) with a **dedicated test recipient** and a **disposable Google Doc**.
+
+Optional linting: `pip install ruff`, then `ruff check .` and `ruff format --check .`.

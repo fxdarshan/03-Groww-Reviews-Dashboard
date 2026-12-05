@@ -34,6 +34,7 @@ Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → wr
 - `tests/` — pytest suite. Never calls real APIs; fixtures are synthetic only.
 - `data/`, `out/`, `.env` — git-ignored: review data, outputs and secrets.
 - `graft/` — local tool cache, git-ignored; don't commit it.
+- `google-workspace-mcp/` — a separate POC (Gmail send + Docs append MCP server) with its own brief, venv, tests and README. The Groww rules above do not apply to it, the Groww pipeline does not import it, and the root ruff config excludes it.
 
 ## Commands
 

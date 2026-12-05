@@ -1,0 +1,18 @@
+# OAuth client and tokens: never commit these
+credentials/*
+!credentials/.gitkeep
+client_secret*.json
+token*.json
+*.json.tmp
+
+# Local secrets and settings
+.env
+.env.*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
