@@ -334,9 +334,11 @@ To switch to a different Google account, delete `credentials/token.json` and run
 | `CLIENT_SECRET_MISSING` | Save the downloaded JSON exactly as `credentials/client_secret.json` (watch out for a hidden `.json.json` extension on Windows). |
 | `CLIENT_SECRET_INVALID` | You created a *Web application* client. Create a new OAuth client of type **Desktop app** and download that one. |
 | Browser shows **Error 403: access_denied** | Your account is not a test user. Add it under **OAuth consent screen → Audience → Test users**, then run `--auth` again. |
+| Browser shows **Access blocked: ... is not approved by Advanced Protection** (`Error 400: policy_enforced`) | The Google account is enrolled in Google's **Advanced Protection Program**, which blocks unverified apps from Gmail and Docs/Drive data. Test-user status does not get around it. Sign in with a different Google account that is not enrolled, and add it as a test user. The other ways out (getting the app verified by Google, or leaving Advanced Protection) are not worth it for a personal proof of concept. |
 | Browser shows **This app is blocked** / `redirect_uri_mismatch` | The client is not a Desktop app client. Create a Desktop app client. |
 | `--auth` says not every permission was granted | Run `--auth` again and tick **both** boxes on the consent page. |
 | `--auth` times out | It waits 5 minutes. Run it again and finish the browser sign-in sooner. |
+| `--auth` does not stop with `Ctrl+C` (Windows) | While it waits for the browser, Windows may not deliver `Ctrl+C`. Close the terminal window, or wait for the 5-minute timeout. No token is saved. |
 | `AUTH_REQUIRED` after it worked before | The sign-in expired (7-day limit in Testing mode), was revoked, or your password changed. Delete `credentials/token.json` and run `--auth`. |
 | `API_DISABLED` | Enable the named API under **APIs & Services → Library** in the **same** project as your OAuth client. Wait a minute, then retry. |
 | `NOT_FOUND` for a document | Check the ID (between `/d/` and `/edit`) and that the document is shared with the signed-in account. |
