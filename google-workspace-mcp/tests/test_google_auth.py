@@ -218,6 +218,13 @@ def test_cli_auth_saves_token_and_keeps_stdout_clean(fake_flow, tmp_path, capsys
     assert (tmp_path / "token.json").is_file()
 
 
+def test_consent_flow_does_not_log_authorization_code(fake_flow):
+    import logging
+
+    google_auth.run_consent_flow()
+    assert logging.getLogger("google_auth_oauthlib.flow").getEffectiveLevel() >= logging.WARNING
+
+
 def test_cli_auth_rejects_partial_grant(fake_flow, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(fake_flow, "granted", [google_auth.GMAIL_SEND_SCOPE])
     assert google_auth.cli_auth() == 1

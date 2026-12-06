@@ -217,6 +217,10 @@ def run_consent_flow() -> Credentials:
     config = load_client_config()
     # Accept a partial grant from oauthlib so we can give a clear message ourselves.
     os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
+    # The library logs the redirect request at INFO, which includes the one-time
+    # authorization code. Keep it out of the terminal and logs; the sign-in link is
+    # still printed (to stderr) for the user.
+    logging.getLogger("google_auth_oauthlib.flow").setLevel(logging.WARNING)
     flow = InstalledAppFlow.from_client_config(config, SCOPES)
     with contextlib.redirect_stdout(sys.stderr):
         creds = flow.run_local_server(
