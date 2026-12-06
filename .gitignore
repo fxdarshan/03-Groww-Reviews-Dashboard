@@ -6,6 +6,13 @@ graft/
 config/settings.toml
 config/mcp.toml
 
+# Google OAuth clients and tokens, anywhere in the repo. The MCP servers own
+# these (google-workspace-mcp/credentials/); they must never be committed.
+**/client_secret*.json
+**/token*.json
+**/credentials/*
+!**/credentials/.gitkeep
+
 # Review data and outputs: never commit real reviews
 data/
 out/
