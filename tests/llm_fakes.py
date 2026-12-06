@@ -13,6 +13,7 @@ from typing import Any
 
 from groww_pulse.analyze.classify import ClassifyResult, ReviewResult
 from groww_pulse.analyze.discover import DiscoveryResult
+from groww_pulse.compose.validate import DraftAction, DraftQuote, DraftTheme, NoteDraft
 from groww_pulse.llm.client import BatchItem, BatchOutcome, InvalidReply, Refused, Truncated, Usage
 
 # Synthetic keyword rules: theme_id -> words that put a review in it.
@@ -61,6 +62,9 @@ class FakeLLM:
     batch_failures: dict[str, str] = field(default_factory=dict)  # custom_id -> status
     status_checks: int = 0
     checked: bool = False
+    # compose: replies consumed in order (a NoteDraft, an exception, or a callable taking
+    # the user message); when empty, `auto_compose` builds a valid reply from the prompt.
+    compose_replies: list[Any] = field(default_factory=list)
 
     def check(self) -> None:
         self.checked = True
@@ -68,6 +72,8 @@ class FakeLLM:
     def call(self, *, system, user, schema, effort, max_tokens=16_000):
         self.calls.append({"system": system, "user": user, "schema": schema, "effort": effort})
         self.usage.add(self.model, _FakeUsage())
+        if schema is NoteDraft:
+            return self._compose(user)
         if schema is DiscoveryResult:
             assert self.discovery is not None, "no scripted discovery reply"
             return self.discovery
@@ -83,6 +89,12 @@ class FakeLLM:
             raise InvalidReply("bad json")
         result = rule_reply(user, self.keywords)
         return fault(user, result) if callable(fault) else result
+
+    def _compose(self, user: str) -> NoteDraft:
+        reply = self.compose_replies.pop(0) if self.compose_replies else auto_compose
+        if isinstance(reply, Exception):
+            raise reply
+        return reply(user) if callable(reply) else reply
 
     # --- batches ----------------------------------------------------------------------------
 
@@ -144,3 +156,56 @@ def retheme(short_id: str, theme_id: str | None) -> Fault:
         )
 
     return fault
+
+
+# --- compose ---------------------------------------------------------------------------------
+
+
+def parse_compose(user: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(top themes, candidates) from a compose prompt's JSON lines."""
+    themes, candidates = [], []
+    for line in user.splitlines():
+        if not line.startswith("{"):
+            continue
+        item = json.loads(line)
+        if "share" in item:
+            themes.append(item)
+        elif "text" in item and "id" in item:
+            candidates.append(item)
+    return themes, candidates
+
+
+def first_words(text: str, n: int = 10) -> str:
+    return " ".join(text.split()[:n])
+
+
+def auto_compose(user: str) -> NoteDraft:
+    """A valid reply: one quote per top theme (its first 10 words), short English text."""
+    themes, candidates = parse_compose(user)
+    top = [t["theme_id"] for t in themes]
+    picked: list[dict[str, Any]] = []
+    for tid in top:
+        options = [c for c in candidates if c["theme_id"] == tid and c not in picked]
+        if options:
+            picked.append(options[0])
+    for c in candidates:
+        if len(picked) == 3:
+            break
+        if c not in picked:
+            picked.append(c)
+    verbs = ("Fix", "Explain", "Speed up")
+    return NoteDraft(
+        themes=[
+            DraftTheme(theme_id=tid, summary="Reviewers keep reporting this problem.")
+            for tid in top
+        ],
+        quotes=[DraftQuote(id=c["id"], excerpt=first_words(c["text"])) for c in picked],
+        actions=[
+            DraftAction(
+                title=f"{verbs[i]} the {tid.replace('_', ' ')} flow",
+                rationale="Reviewers describe it as slow and confusing.",
+                theme_id=tid,
+            )
+            for i, tid in enumerate(top)
+        ],
+    )

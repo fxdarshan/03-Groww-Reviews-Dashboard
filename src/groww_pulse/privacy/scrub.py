@@ -7,7 +7,9 @@ only the kind and position of a match, never the matched text, so hits are safe 
 Rupee amounts are exempt from the digit-based patterns (edge case PII-07), and every
 digit pattern refuses to match inside longer alphanumeric strings such as hashes.
 
-The personal-name filter (G4) is added here in Phase 3.
+`name_hits()` is the personal-name heuristic (G4, PII-05). Regex can't recognise names
+reliably, so it errs on the side of flagging: a flagged review is never a quote candidate,
+and flagged model-written text fails validation. It isn't used to redact stored text.
 """
 
 from __future__ import annotations
@@ -124,3 +126,99 @@ def scrub(text: str | None) -> ScrubResult:
         cursor = hit.end
     parts.append(text[cursor:])
     return ScrubResult("".join(parts), tuple(hits))
+
+
+# --- personal names (G4, PII-05) -------------------------------------------------------------
+
+
+def _wordset(words: str) -> frozenset[str]:
+    return frozenset(words.split())
+
+
+# Common English, product and finance words. A pair of capitalised words is a likely name
+# only when neither word is on this list, so "Mutual Fund", "Customer Support" and "Very
+# Good" pass while "Ranjana Priya" doesn't. Measured on real reviews (2026-12-06): without
+# the list about 8% of quote candidates would be dropped wrongly.
+COMMON_WORDS = _wordset(
+    """
+    a about above account accounts accurate action actually add added adding after again
+    against agent ago all allow almost also always amazing amc amount an and android annual
+    another any anyone anything app apps are as ask at auto available average avoid awesome
+    back bad balance bank banking basic be beautiful because been before beginner beginners
+    being best better big bill bonds bonus book both bought broker brokerage bug bugs but buy
+    buying by call can cancel cannot capital card care case cash change changed charge
+    charges chart charts chat check clean clear close closed code come comment commission
+    company complaint concerns contact control cool correct could credit crash crashes
+    customer customers daily data date day days dear debit delay delayed delivery demat
+    deposit deposits design detail details developer developers did different direct do
+    does doing done dont down drop easy edit education else email equity error even ever
+    every everything exactly excellent exchange execution exit experience expiry extra
+    facility fail failed fake fantastic fast features fee fees few file filter finally
+    financial find fine first fix fixed fo for found free friendly from fund funds future
+    futures get getting give given glitch go gold good great groww grow gst guide had hang
+    happy has have help helpful helps hidden high highly history hold holding holdings home
+    hope how however i ideal if im important improve improvement in increase indian info
+    information instant interface international into intraday invest investing investment
+    investments investor investors ipo ipos is issue issues it its job just keep kind kindly
+    know last late latest learn less let level like limit list little live load loading
+    login long lose loss lot love loving low made main make making manage many market
+    markets may me mf minimum mobile money month months more most much must mutual my
+    need needed never new news next nice no not nothing notification now number of off
+    offer ok okay old on once one only open opening option options or order orders other
+    our out overall page paid parties password pay payment payments people per perfect
+    performance personal platform please plus pnl point policy poor portfolio positions
+    pretty price prices pro problem problems process product profit provide provided
+    quality quick quickly quite rate rating really reason recent recommend redeem refund
+    rejected related reliable report request resolve resolved response return returns
+    review right risk safe same save screen screener section secure security see sell
+    selling server service services settings share shares should show shows sign simple
+    since sip sips slow smooth so software solve some something soon speed star start
+    started statement statements still stock stocks stop stuck super support suspected
+    switch system take target tax team terrible than thank thanks that the their them then
+    there these they thing things third this those though through time times to today too
+    top total track trade trader traders trades trading transaction transactions transfer
+    try trying two ui update updated updates upi us usd use used useful user users using
+    ux value verification very view want was watch watchlist way we web website week weeks
+    well were what when where which while why will with withdraw withdrawal withdrawals
+    within without wonderful work working works worst worth would wow wrong year years yes
+    yet you your zero zerodha upstox angel dhan kite paytm indmoney coin nse bse sebi rbi
+    nifty sensex banknifty mcx kyc pan aadhaar aadhar otp google pixel playstore play
+    kotak mahindra neo icici hdfc sbi axis escalation desk mode heavy already invested
+    natural gas major discount broking trend line feature rich alert alerts moving averages
+    average index govt government banks dashboard pathetic misleading electronic enable
+    successfully confirmed scheme slider adjusting linking external expecting import
+    disadvantage advantage scalper scalping misguiding deleted renting exploration
+    alphabetically india
+    """
+)
+
+_NAME = r"[A-Z][a-z]{2,}"
+_HONORIFIC = re.compile(rf"\b(?i:mr|mrs|ms|miss|sir|madam|shri|smt|dr)\.?\s+(?P<name>{_NAME})")
+_CUE = re.compile(
+    rf"\b(?i:named|name is|called|agent|executive|advisor|manager|rm)\s+(?P<name>{_NAME})"
+)
+_FROM_TEAM = re.compile(
+    rf"\b(?P<name>{_NAME})\s+(?i:from|of|at)\s+(?i:support|customer care|customer support|"
+    r"groww|the support team|helpdesk)\b"
+)
+_SIGN_OFF = re.compile(rf"[-–—~]\s*(?P<name>{_NAME})\s*[.!]?\s*$")
+_PAIR = re.compile(rf"\b(?P<a>{_NAME})\s+(?P<b>{_NAME})\b")
+
+
+def _common(word: str) -> bool:
+    return word.lower() in COMMON_WORDS
+
+
+def name_hits(text: str | None) -> list[Hit]:
+    """Spans that look like a person's name. A hit holds only the kind and position."""
+    if not text:
+        return []
+    found: list[Hit] = []
+    for regex in (_HONORIFIC, _CUE, _FROM_TEAM, _SIGN_OFF):
+        for match in regex.finditer(text):
+            if not _common(match.group("name")):
+                found.append(Hit("name", *match.span("name")))
+    for match in _PAIR.finditer(text):
+        if not (_common(match.group("a")) or _common(match.group("b"))):
+            found.append(Hit("name", *match.span()))
+    return _merge(found)

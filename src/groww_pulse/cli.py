@@ -32,6 +32,9 @@ from groww_pulse.analyze.discover import (
     write_proposal,
 )
 from groww_pulse.analyze.evaluate import EvalError, load_labeled, run_eval
+from groww_pulse.analyze.rank import RankError
+from groww_pulse.compose.pipeline import ComposeError, ComposeReport, compose_week, parse_week
+from groww_pulse.compose.quotes import QuoteError
 from groww_pulse.config import ConfigError, Settings, load_settings
 from groww_pulse.ingest.base import IngestError
 from groww_pulse.ingest.pipeline import default_window, make_adapter, run_ingest
@@ -172,6 +175,9 @@ AnalysisErrors = (
     TaxonomyError,
     ClassifyError,
     EvalError,
+    RankError,
+    QuoteError,
+    ComposeError,
 )
 
 
@@ -361,9 +367,52 @@ def _print_classify(stats: ClassifyStats) -> None:
 
 
 @app.command()
-def compose(week: WeekOption = None) -> None:
+def compose(ctx: typer.Context, week: WeekOption = None) -> None:
     """Rank themes, pick quotes, write and validate the weekly note."""
-    _not_implemented("compose", 3)
+    try:
+        settings = _settings(ctx)
+        today = _today(settings)
+        target = parse_week(week, today)
+        llm = _llm(settings)
+        with _database(settings) as conn:
+            report = compose_week(conn, llm, settings, week=target, today=today)
+    except AnalysisErrors as exc:
+        _fail(str(exc))
+    _print_compose(report)
+    _usage(llm.usage)
+    if report.outcome.status != "validated":
+        raise typer.Exit(code=1)
+
+
+def _print_compose(report: ComposeReport) -> None:
+    r = report.ranking
+    window = f"{r.window.start} to {r.window.end}"
+    typer.echo(
+        f"{report.week.label}: {r.total_reviews} reviews, {r.corpus_reviews} in the analysis "
+        f"corpus; ranked on {window}" + (" (widened: quiet week)" if r.widened else "")
+    )
+    for i, stat in enumerate(r.top, 1):
+        typer.echo(
+            f"  {i}. {stat.theme_id}: {stat.count} reviews ({stat.share:.0%}, {stat.change})"
+        )
+    relaxed = (
+        f" (relaxed: {', '.join(report.candidates.relaxed)})" if report.candidates.relaxed else ""
+    )
+    typer.echo(f"  quote candidates: {len(report.candidates.candidates)}{relaxed}")
+    outcome = report.outcome
+    if outcome.status == "validated":
+        typer.echo(
+            f"Validated after {outcome.attempts} attempt(s): {outcome.words} words. "
+            f"Wrote {report.out_dir / 'pulse.md'}, pulse.html and manifest.json."
+        )
+        return
+    typer.echo(
+        f"Failed validation after {outcome.attempts} attempt(s); nothing can be published. "
+        f"Details are in {report.out_dir / 'manifest.json'}.",
+        err=True,
+    )
+    for error in outcome.errors:
+        typer.echo(f"  - {error}", err=True)
 
 
 @app.command()
@@ -381,12 +430,32 @@ def publish(
 
 @app.command()
 def run(
+    ctx: typer.Context,
     week: WeekOption = None,
     until: Annotated[Stage | None, typer.Option("--until", help="Stop after this stage.")] = None,
     dry_run: DryRunOption = False,
 ) -> None:
-    """Run the whole pipeline for one week."""
-    _not_implemented("run", 5)
+    """Run the whole pipeline for one week: ingest, classify, compose (publish in Phase 4)."""
+    if until is None and not dry_run:
+        _fail(
+            "Publishing arrives in Phase 4. Use `pulse run --until validate` (or --dry-run) "
+            "to stop after the validated note."
+        )
+    ctx.invoke(ingest, ctx=ctx, since=None, until=None, source=None)
+    if until == Stage.ingest:
+        return
+    try:
+        settings = _settings(ctx)
+        today = _today(settings)
+        target = parse_week(week, today)
+    except AnalysisErrors as exc:
+        _fail(str(exc))
+    ctx.invoke(classify, ctx=ctx, allow_large=False, no_wait=False)
+    if until == Stage.classify:
+        return
+    ctx.invoke(compose, ctx=ctx, week=target.label)
+    if dry_run:
+        typer.echo("Dry run: no MCP calls were made.")
 
 
 @themes_app.command("discover")

@@ -338,11 +338,14 @@ Candidate themes for Groww. These are seeds for discovery, not a fixed list:
 
 ### 8.3 Ranking and weekly stats (code)
 
-For the reporting week `W`, compute for each theme:
+For the reporting week `W`, compute for each theme, over the week's assigned analysis-corpus reviews (§8.0):
 
 - `count_W` and `share_W` (percentage of the week's classified reviews)
-- `avg_rating_W` and `negative_share_W`
-- `delta_wow` = `share_W − share_{W−1}`, plus a 4-week trend
+- `avg_rating_W` and `negative_share_W` (1–2★)
+- `delta_wow` = `share_W − share_{W−1}`, plus a 4-week trend. The note shows "new" when the theme had no reviews last week, "=" when the change is under 3 points, and otherwise ▲ or ▼ in whole points. Real themes hold 10–50 reviews a week, so smaller moves are noise.
+- `spike` when `share_W` is at least 2× the 4-week average **and** `count_W` is at least 10.
+
+**Header stats:** the week's total Play Store reviews and their average rating, then the number of detailed reviews analysed and their average rating, each labelled. The corpus skews negative (all reviews average about ★4.4, detailed ones about ★2.9; measured 2026-12-06), so showing only one average would mislead.
 
 **Top 3 themes:** order by `count_W` descending, then by lower `avg_rating_W`, then by `theme_id` alphabetically, so results are deterministic.
 
@@ -359,18 +362,20 @@ The note labels any widened window. Themes are never padded or invented.
 For each of the top 3 themes, choose up to 8 candidates that meet all of these:
 
 - the review is assigned to that theme, ideally from week `W` (fall back to the last 4 weeks)
-- text is 40–300 characters
+- text is 40–500 characters. Longer reviews are allowed, but the chosen excerpt is 6–25 words.
 - `was_redacted = 0` if possible
-- English or readable Hinglish (§15)
+- in the analysis corpus (§8.0), so English only. Hinglish and Devanagari are excluded by construction. A short Hinglish-word check also drops the about 1.8% of corpus reviews that the tagger labelled `en`.
+- the excerpt contains no `[redacted]` placeholder
 - not a near-duplicate of another candidate
-- no likely personal names (§6, G4)
+- no likely personal names (§6, G4). The filter matches honorific and "named" patterns, plus capitalised-word pairs that aren't on an allowlist of product and domain terms ("Mutual Fund", "Groww Team", "Customer Support", competitor names). Without the allowlist, about 8% of real candidates would be dropped wrongly.
 - no profanity or abuse (G9). Words are never masked, because masking would break the verbatim rule; these reviews just aren't candidates.
 - no instruction-like text such as "ignore previous instructions" (prompt-injection guard)
 - the set spans star ratings and does not include only one-star reviews
+- at most one review built around "fraud", "scam", "rigged", "manipulate", "stole" or similar accusations per pulse, ranked below reviews that describe a specific problem
 
-If fewer than 3 candidates qualify across the top themes, relax the rules in this order: allow redacted text, then widen to 4 weeks, then allow longer texts trimmed to sentence boundaries. If there are still fewer than 3, the run fails. Quotes are never invented.
+If fewer than 3 candidates qualify across the top themes, relax the rules in this order: allow redacted text, then widen to 4 weeks. If there are still fewer than 3, the run fails. Quotes are never invented. On real data, 67–125 reviews a week qualify before any relaxation.
 
-Candidates are passed to the LLM as `{ review_key, store, rating, text }`.
+Candidates are passed to the LLM as JSON lines with short ids (`q1…`) mapped back to `review_key` in code: `{ id, rating, text }`.
 
 ### 8.5 Note composition (LLM)
 
@@ -378,17 +383,17 @@ Candidates are passed to the LLM as `{ review_key, store, rating, text }`.
 
 ```json
 {
-  "themes":  [{ "theme_id": "...", "headline": "...", "summary": "..." }],
-  "quotes":  [{ "review_key": "...", "excerpt": "..." }],
+  "themes":  [{ "theme_id": "...", "summary": "..." }],
+  "quotes":  [{ "id": "q1", "excerpt": "..." }],
   "actions": [{ "title": "...", "rationale": "...", "theme_id": "..." }]
 }
 ```
 
-  Each array has exactly 3 items. `excerpt` must be a contiguous substring of that candidate's text.
+  Each array has exactly 3 items. `excerpt` must be a contiguous substring of that candidate's text, 6–25 words. Word budgets: each `summary` ≤ 15 words and each action's title plus rationale ≤ 18 words, so the rendered note lands near 227 words.
 - **Input:** the stats table from §8.3, the candidates from §8.4 and the brief's audience (Product/Growth, Support, Leadership).
 - **Rendering:** code, not the model, turns the JSON into Markdown and HTML using a fixed template (§9). Headings, counts, ratings and attributions all come from data, so the model can't get them wrong.
-  - **Quotes (G8):** printed from the **stored review text** (the span the excerpt matched), never from the model's `excerpt` string.
-  - **Numbers (G11):** model-written fields (headlines, summaries, action titles and rationales) contain no digits or `%`. Every number in the note comes from the renderer.
+  - **Quotes (G8):** printed from the **stored review text** (the span the excerpt matched), never from the model's `excerpt` string. A span that starts or ends mid-sentence gets "…" outside the quote marks.
+  - **Numbers (G11):** model-written fields (summaries, action titles and rationales) contain no digits or `%`. Every number in the note comes from the renderer.
   - **Escaping:** quotes and model text are escaped for Markdown and HTML, and links are stripped from model text.
 
 ### 8.6 Validation (code, fail-closed)
@@ -420,7 +425,7 @@ The renderer fills this skeleton. Only the italic parts come from the model.
 
 ```
 Groww Review Pulse — 2026-W48 (24–30 Nov 2026)
-412 Play Store reviews · Avg ★3.6 (▼0.2 WoW)
+760 Play Store reviews, avg ★4.5 · 104 detailed reviews analysed, avg ★3.0
 
 Top themes
 1. Withdrawals & UPI — 31% (▲6 pts) · ★2.4
@@ -519,9 +524,9 @@ pulse audit    [--fixtures-dir DIR ...]
 pulse themes   discover [--sample-size N] [--seed N] [--force] | approve [--file PATH] | show
 pulse classify [--allow-large] [--no-wait]
 pulse eval     classify [--file tests/eval/classify_labeled.csv]
-pulse compose  --week 2026-W48
+pulse compose  [--week 2026-W48]
 pulse publish  --week 2026-W48 [--dry-run] [--force-new-draft]
-pulse run      --week 2026-W48 [--until validate] [--dry-run]
+pulse run      [--week 2026-W48] [--until ingest|classify|validate] [--dry-run]
 ```
 
 Without `--week`, commands use the last complete ISO week in `Asia/Kolkata`.

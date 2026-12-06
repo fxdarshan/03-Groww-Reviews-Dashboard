@@ -32,9 +32,7 @@ def test_version():
 @pytest.mark.parametrize(
     "args",
     [
-        ["compose", "--week", "2026-W48"],
         ["publish", "--week", "2026-W48", "--dry-run"],
-        ["run", "--until", "validate"],
     ],
 )
 def test_stubs_fail_clearly_until_implemented(args):

@@ -13,7 +13,7 @@
 | 0 | Project setup | — | 1 day | Done |
 | 1 | Ingest, privacy and store | M1 | 3 days | Done (2026-12-05): 10,761 real reviews over 12 weeks, audit clean |
 | 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on Anthropic credentials and theme approval |
-| 3 | Rank, quotes, compose and validate | M3 | 4 days | Not started |
+| 3 | Rank, quotes, compose and validate | M3 | 4 days | Built and tested offline (2026-12-06); the real pulse waits on the Phase 2 real run (Anthropic credentials, theme approval, classify) |
 | 4 | Publish through MCP | M4 | 3 days | Not started |
 | 5 | Schedule and hardening | M5 | 2 days | Not started |
 | 6 | Later (optional) | — | — | Not planned for v1 |
@@ -168,44 +168,135 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
 
 **Goal:** a validated one-page pulse for a real week, written to `out/<week>/`. Nothing is published yet.
 
+**Depends on:** the Phase 2 real run (approved themes plus `pulse classify`). Phase 3 can be built and tested offline before that, with synthetic fixtures and the `FakeLLM` from Phase 2. Only the exit criteria need the real run.
+
+**How the reviews were cleaned (input to Phase 3).**
+
+| Step | Reviews left |
+| --- | --- |
+| Fetched from the public Play listing (12 weeks, 13 Sep – 5 Dec 2026), PII scrubbed at ingest (11 redacted) | 10,761 |
+| Tagged English (drops 325 emoji-only or unknown, 275 Hinglish, 97 Hindi) | 10,064 |
+| More than 8 words (drops 8,673 short reviews; 4,491 are a single word) | 1,391 |
+| At least 90% Latin letters | **1,387**: the analysis corpus that Phase 3 ranks and quotes from |
+
+**What reading the cleaned reviews shows (a sample of 30 from `2026-W48`, read 2026-12-06).** These problems come from real text, so the quote rules below handle them. No review text is copied here.
+
+- **Some Hinglish passes the English tag.** About 1.8% of the corpus uses common Hindi words in Latin script. The tagger labels these `en`. Quote candidates get a stricter Hinglish-word check, so every quote reads as English (QTE-09).
+- **Some reviews name a real person**, for example a person in a news story. The name filter must catch capitalised name pairs that aren't product terms. Honorific patterns alone would miss these (QTE-11).
+- **Serious accusations against the company are common in 1★ reviews.** These include "rigged", "manipulates prices", "stole money" and "scammers", beyond "fraud" and "scam". All of them count toward the one-per-pulse cap (QTE-14).
+- **Redaction placeholders appear inside text** (for example a ticket number shown as `[redacted]`). An excerpt must not include a placeholder.
+- **Many reviews are run-on.** 34% have no sentence punctuation, 8.6% have repeated punctuation ("......", "!!!"), and typos are common. Quotes keep the typos (QTE-03). When an excerpt starts or ends mid-sentence, the renderer adds "…" outside the quote marks, taken from data and never from the model.
+- **Generic praise is common.** 236 corpus reviews are 5★ with fewer than 15 words ("awesome, runs smoothly"). They are valid but say little. Candidate order prefers reviews that name a feature, flow or problem.
+- **Off-topic reviews exist**, such as advice to avoid the stock market or a request for a city office. These should come back unassigned from Phase 2, so they never become candidates.
+- **Topics seen in the sample:** delays on US-stock and forex transfers, F&O and MCX chart glitches during expiry, brokerage and hidden charges, support that doesn't respond, privacy and data-sharing worries, update fatigue, and praise for ease of use and mutual fund SIPs. These are a sanity check for the approved taxonomy, not the taxonomy itself.
+- **Amounts and durations appear in quotes** ("13 days", "1000 dollars") in 3.2% of reviews. Digits are allowed inside quotes. The no-digits rule (CMP-03) applies only to model-written text.
+
+**What the stored reviews say in numbers (analysed 2026-12-06 from `data/pulse.db`).** These are aggregate numbers only. Real review text stays in `data/`.
+
+| Finding | Number | What it means for Phase 3 |
+| --- | --- | --- |
+| Analysis-corpus reviews per full week, W38–W48 | 82–151, median 110 | Above the 30-review fallback in every full week. The 2- and 4-week fallbacks only fire for partial weeks (W37 has 12 corpus reviews), so tests cover them but real runs rarely use them. |
+| Average rating, all reviews vs the analysis corpus | ★4.35–4.49 vs ★2.68–3.10 | Short reviews are mostly 5★ ("good app"), so the detailed reviews skew negative. A header showing only the corpus average would mislead Leadership. The header shows both numbers, each labelled (task 1). |
+| 1–2★ share of the corpus, per week | 41–55% | Complaints lead the themes. The quote rating-spread rule (one non-negative quote where one exists) keeps the page from reading as all complaints. |
+| Corpus reviews that are 40–300 characters, unredacted | 1,172 of 1,387 (85%), 67–125 a week | Plenty of quote candidates. The QTE-01 relaxation path is a fallback for unusual weeks, not the normal path. |
+| Corpus reviews longer than 300 characters | 203 (15%), max 500 | These are often the most specific reviews. They become candidates with an excerpt cap instead of being dropped (task 2). |
+| Words in a 40–300 character review | median 18, p75 28, max 57 | Three whole long reviews would use about 170 of the 250 words. Excerpts are capped at 25 words, and 70% of candidates fit whole. |
+| Redacted reviews in the corpus | 8 | "Unredacted first" almost never removes a candidate. |
+| Exact duplicates / near-duplicate pairs (3-word-shingle Jaccard ≥ 0.6) among candidates | 0 / 1 | Near-duplicate filtering is cheap. Keep it as a guard. |
+| Profanity or abuse among candidates | 6 (0.5%), all 1★ | Excluding them costs nothing (QTE-08). |
+| "Fraud", "scam", "cheat" or "loot" among candidates | 44 (3.8%), almost all 1★ | Product-level complaints are allowed (QTE-11), but at most one per pulse, ranked below candidates that describe a specific problem. |
+| Instruction-like text, URLs | 0, 0 | Keep the guards, but they don't shape the candidate pool. |
+| Two capitalised words in a row ("Mutual Fund", "Groww Team", "Customer Support") | 92 (7.8%) | A naive capitalised-name filter would drop many good candidates. The name filter uses an allowlist of product and domain terms plus honorific patterns ("Mr", "sir", "named"), which match only 3 candidates (task 2). |
+| Candidates containing emoji | 103 (8.8%), mostly 5★ | Quotes stay verbatim, emoji included. Emoji-only tokens don't count as words (CMP-02). |
+| Keyword proxy for theme size (not the real taxonomy) | 5–37% of a week; week-over-week change median 1–3.5 pts, max 12.6 pts | At 10–50 reviews per theme per week, small moves are noise. Show "=" when the change is under 3 points, and flag a spike only when the theme also has at least 10 reviews (task 1). |
+| App version present | 86% of the corpus | Not used in the v1 note. |
+
+**First real target week:** `2026-W48` (23–29 Nov 2026), the last complete week as of 2026-12-06 in Asia/Kolkata. It has 760 reviews, 104 in the analysis corpus, and 91 quote-length candidates. W49 is partial until the next ingest.
+
+### Word budget
+
+The template must leave room under 250 words. These budgets are enforced by the validators with specific error messages, and the prompt states them:
+
+| Part | Budget (words) |
+| --- | --- |
+| Header line (counts, ratings, basis) | about 12 |
+| Section headings | 7 |
+| 3 theme lines (name, share, change, rating) | about 18 |
+| 3 theme summaries | ≤ 15 each, 45 |
+| 3 quotes plus attribution | ≤ 25 + 3 each, 84 |
+| 3 actions (title plus rationale) | ≤ 18 each, 54 |
+| Footer | about 7 |
+| **Total** | **about 227**, leaving about 20 words of slack |
+
 ### Tasks
 
-1. **Ranking** (`analyze/rank.py`): for each theme, compute `count_W`, `share_W`, `avg_rating_W`, `negative_share_W`, `delta_wow` and a 4-week trend. Pick the top 3 by count, breaking ties by lower average rating and then by `theme_id`. Apply the not-enough-data fallbacks from architecture §8.3 (2 weeks, then 4 weeks, then fail with "insufficient data") and flag any widened window.
-2. **Quote candidates** (`compose/quotes.py`): up to 8 for each top theme, using the rules in architecture §8.4 (40–300 characters, unredacted first, English or Hinglish, no near-duplicates, no personal names, profanity or instruction-like text, a spread of ratings), plus the relaxation order when fewer than 3 qualify.
-3. **Composition** (`compose/note.py`, prompt `compose-v1`): effort `high`, with a structured output of 3 themes, 3 quotes (`review_key` plus `excerpt`) and 3 actions (each with a `theme_id`).
-4. **Renderer:** code fills the fixed template from architecture §9 and writes `pulse.md` and `pulse.html`. Counts, ratings, arrows and attributions come from data, never from the model. Quotes are printed from the stored review span, not the model's string, and all model text is escaped.
-5. **Validators** (`compose/validate.py`):
-   - Structure: exactly 3 of each, themes in the top 3, and each action tied to one of them.
-   - Verbatim: after NFC, whitespace and quote-character normalization, the excerpt is a substring of the stored text on word boundaries.
-   - Attribution: store and rating only.
-   - Word count: 250 or fewer, counting whitespace-separated tokens of the rendered body. Symbol-only tokens and the title line don't count.
-   - Model text: no digits or `%`, English only, and no likely personal names.
+1. **Ranking** (`analyze/rank.py`):
+   - Weekly stats come from the **assigned analysis-corpus reviews** in the active taxonomy. For each theme, compute `count_W`, `share_W` (of classified corpus reviews), `avg_rating_W`, `negative_share_W` (1–2★), `delta_wow` and a 4-week trend.
+   - Pick the top 3 by count, breaking ties by lower average rating and then by `theme_id` (RNK-05).
+   - Apply the not-enough-data fallbacks from architecture §8.3: 2 weeks, then 4 weeks, then fail with "insufficient data" (RNK-03, RNK-04). Flag any widened window.
+   - Week-over-week change: "new" when the theme had no reviews last week (RNK-01, RNK-02), "=" when the change is under 3 points, otherwise ▲ or ▼ with whole points.
+   - Spike flag (RNK-11): the share is at least 2× the 4-week average **and** the theme has at least 10 reviews this week.
+   - Header stats: the week's total Play Store reviews and their average rating, then the number of detailed reviews analysed and their average rating, each labelled. This keeps the note honest about the corpus skew (RNK-10).
+   - Use the ISO year and week, computed in Asia/Kolkata (RNK-06..08).
+2. **Quote candidates** (`compose/quotes.py`): up to 8 for each top theme, from the analysis corpus. Because the corpus is English only, Hindi, Hinglish and Devanagari are excluded by construction (QTE-09).
+   - Eligible: 40–500 characters, unredacted first, not a near-duplicate of another candidate (3-word-shingle Jaccard ≥ 0.6), no profanity, abuse or instruction-like text, and no common Hinglish words (a short word list such as "hai", "nahi", "bhi", "kya").
+   - Reviews over 300 characters, or over 25 words, are allowed, but the excerpt the model picks must fit the quote cap.
+   - **Name filter:** honorific and "named" patterns, plus capitalised-word pairs that aren't on an allowlist of product and domain terms (Groww, Mutual Fund, Customer Support, F&O, SIP, IPO, Zerodha and others; kept in code and extended as needed). A hit excludes the review (QTE-11, PII-05).
+   - Order: specific, detailed reviews first (ones that name a feature, flow or problem), and generic praise under 15 words last. At most one accusation-style review per pulse ("fraud", "scam", "rigged", "manipulate", "stole", "cheat", "loot"). The set spans ratings where possible, with at least one non-1★ candidate if the theme has one (QTE-02).
+   - Relaxation order when fewer than 3 qualify (QTE-01): allow redacted text, then widen to 4 weeks. Still fewer than 3 means the run fails.
+3. **Composition** (`compose/note.py`, prompt `compose-v1`): effort `high`, structured output of 3 themes (`theme_id`, `summary`), 3 quotes (candidate `id` plus `excerpt`) and 3 actions (`title`, `rationale`, `theme_id`). The theme's name on the page comes from the taxonomy, so the model writes no headline.
+   - The prompt gets the stats table, the candidates as JSON lines with short ids (`q1…q24`, mapped back in code, as in Phase 2), the audiences, and the word budgets above. Review text is marked as data, never instructions.
+   - Refusals and cut-off replies are handled as in CLS-05 and CLS-06 (CMP-08).
+4. **Renderer** (`compose/render.py`): code fills the fixed template from architecture §9 and writes `pulse.md` and `pulse.html`.
+   - Counts, ratings, arrows, the window label and attributions (★ rating, Play Store, week) come from data, never from the model.
+   - Quotes are printed from the **stored review span** the excerpt matched, not the model's string (QTE-05). When the span starts or ends mid-sentence, the renderer adds "…" outside the quote marks.
+   - All model text is escaped for Markdown and HTML, and links are stripped (QTE-10, CMP-06).
+5. **Validators** (`compose/validate.py`), each returning a specific, actionable message:
+   - Structure: exactly 3 of each, themes in the top 3, each action tied to one of them, 3 different reviews, no repeated action titles (CMP-04, CMP-05, QTE-06, QTE-07).
+   - Verbatim: after NFC, whitespace and quote-character normalization, the excerpt is a substring of the stored text on word boundaries (QTE-03..05). An excerpt is 6–25 words and contains no `[redacted]` placeholder.
+   - Field budgets: summary ≤ 15 words, action title plus rationale ≤ 18 words.
+   - Attribution: store, rating and week only.
+   - Word count: 250 or fewer, counting whitespace-separated tokens of the rendered body. Symbol-only tokens and the title line don't count (CMP-01, CMP-02).
+   - Model text: no digits or `%`, English only, and no likely personal names (CMP-03, CMP-07).
    - PII lint, reusing the Phase 1 `lint`.
 6. **Retry loop:** if a validator fails, send the specific errors back to the model, up to 2 retries. After that, mark the run `failed` and keep the draft in `out/` for inspection.
-7. **Commands:** `pulse compose --week` writes `pulse.md`, `pulse.html` and `manifest.json`, and adds a row to `runs`. `pulse run --until validate` chains ingest, classify and compose.
+7. **Runs and manifest:** each compose adds a row to `runs` with its status (`validated` or `failed`). `manifest.json` records the week and window (and whether it was widened), the taxonomy version, the corpus filter settings, the model, `compose-v1`, the retries used, token usage and cost, and the candidate keys. It never records review text.
+8. **Commands:** `pulse compose [--week 2026-W48]` (default: the last complete week; an incomplete week is refused) writes `pulse.md`, `pulse.html` and `manifest.json` to `out/<week>/`. A failed run writes `draft.json` (and `pulse.failed.md` when it got as far as rendering) and deletes any stale `pulse.md`. `pulse run --until validate` chains ingest, classify and compose. `--dry-run` makes no MCP calls; tests swap in recorded LLM responses, so CI makes no network calls.
 
 ### Tests
 
-- Validators: crafted pass and fail cases, including a paraphrased quote that must fail, a 251-word note that must fail, and a planted email address that must fail.
-- Ranking: fixtures with known counts, tie-break cases and the small-week fallback.
-- Renderer: a golden-file test on a fixed JSON input.
+Named after their edge-case IDs (`test_RNK_..`, `test_QTE_..`, `test_CMP_..`), on synthetic fixtures only.
+
+- Validators: crafted pass and fail cases, including a paraphrased quote that must fail, a 251-word note that must fail, a planted email address that must fail, an excerpt cut mid-word, a 26-word excerpt, and a summary with a digit.
+- Ranking: fixtures with known counts, tie-break cases, the small-week fallback, the "new" and "=" cases, a spike under and over 10 reviews, and ISO week 53.
+- Quote candidates: the product-term allowlist (no false "name" hits on "Mutual Fund" or "Customer Support"), a made-up capitalised person name excluded, honorific names excluded, profanity excluded, a Hinglish review tagged `en` excluded, at most one accusation-style quote, generic praise ranked last, and the relaxation order.
+- Renderer and validator: an excerpt holding `[redacted]` fails, and a mid-sentence span gets "…" outside the quote marks.
+- Renderer: a golden-file test on a fixed JSON input, plus escaping of Markdown and HTML in quotes.
 - End to end: `pulse run --until validate --dry-run` on synthetic fixtures produces a valid pulse with no network calls (recorded LLM responses).
+
+**Build result (2026-12-06).**
+- **Modules:** `analyze/rank.py`, `compose/quotes.py`, `compose/note.py`, `compose/render.py`, `compose/validate.py` and `compose/pipeline.py`, plus the `name_hits` heuristic in `privacy/scrub.py`.
+- **Tests:** 56 new tests in `tests/test_compose.py`, including a golden file at `tests/golden/pulse_2026-W48.md` (153 words), bringing the suite to 243. All pass offline.
+- **Real-data check:** on `2026-W48`, 100 of 104 analysis-corpus reviews pass the candidate filters. The rest are 2 Hinglish, 1 too long and 1 name.
+- **Still to do:** the first real pulse, the human check and the cost record all need the Phase 2 real run first (credentials, approved themes, `pulse classify`).
 
 ### Human quality check
 
-Review the first **2–3 real pulses** against this rubric before moving on:
+Review the first **2–3 real pulses** (starting with `2026-W48`) against this rubric before moving on:
 
 - Do the themes match what the raw reviews say?
 - Are the quotes representative rather than cherry-picked?
 - Are the actions concrete, and something Product or Support could act on this sprint?
+- Does the header make the corpus skew clear? (All reviews average about ★4.4, while detailed reviews average about ★2.9.)
 
 Tune the `compose` prompt and bump its version if not.
 
 ### Exit criteria (M3)
 
-- A valid pulse of 250 words or fewer for a real recent week, with all validators green.
+- A valid pulse of 250 words or fewer for `2026-W48` (or a later complete week), with all validators green.
 - `pulse audit` is clean over `out/`.
 - The human quality check passes.
+- The compose cost for one week is recorded (expected to be well under $0.50: one call of about 10k input tokens, plus any retries).
 
 ---
 

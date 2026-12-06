@@ -131,7 +131,9 @@
 | RNK-08 | The scheduler machine's timezone isn't IST, or a run happens just after midnight | Always compute the "last complete week" in `Asia/Kolkata`, never in local time or UTC. Record the computed window in the manifest. | `cli.py` | 3, 5 |
 | RNK-09 | The machine clock is wrong | Window and dates in the manifest make it visible. Warn if the newest review is dated after "now". | `cli.py` | 5 |
 | RNK-10 | Shares don't add up to 100% | Shares are a percentage of **classified** reviews, and rounding is allowed. The note's header says the basis. | renderer | 3 |
-| RNK-11 | A sudden spike, for example an outage-day flood in one theme | Report it as is. Flag `spike` when a theme's share is at least 2× its 4-week average, so the note can call it out. | `rank.py` | 3 |
+| RNK-11 | A sudden spike, for example an outage-day flood in one theme | Report it as is. Flag `spike` when a theme's share is at least 2× its 4-week average **and** it has at least 10 reviews that week, so the note can call it out without flagging noise. | `rank.py` | 3 |
+| RNK-12 | A theme's share moves by less than 3 points week over week | Show "=". Themes hold 10–50 reviews a week, so smaller moves are noise. | `rank.py` | 3 |
+| RNK-13 | The analysis corpus skews negative compared with all reviews (about ★2.9 vs ★4.4 on real data) | The header shows both: all reviews with their average, then detailed reviews analysed with theirs, each labelled. Never only the corpus average. | renderer | 3 |
 
 ---
 
@@ -139,7 +141,7 @@
 
 | ID | Scenario | Expected behaviour | Where | Phase |
 | --- | --- | --- | --- | --- |
-| QTE-01 | Fewer than 3 usable candidates across the top themes | Relax rules in a fixed order: allow redacted text, then widen to 4 weeks, then allow longer texts trimmed to sentence boundaries. If there are still fewer than 3, **fail** the run. Quotes are never invented. | `quotes.py` | 3 |
+| QTE-01 | Fewer than 3 usable candidates across the top themes | Relax rules in a fixed order: allow redacted text, then widen to 4 weeks. Long reviews are already candidates (QTE-15). If there are still fewer than 3, **fail** the run. Quotes are never invented. | `quotes.py` | 3 |
 | QTE-02 | Every candidate for a theme is 1★ | The rating-spread rule is a preference, so 1★-only is allowed when nothing else exists | `quotes.py` | 3 |
 | QTE-03 | The model "fixes" spelling or grammar in an excerpt | The verbatim check fails and the run retries with the error. Rendering takes the text from the stored review span, never from the model's string (see QTE-05). | `validate.py` | 3 |
 | QTE-04 | The model cuts an excerpt mid-word ("…withdra") | Reject it. Excerpts must start and end on a word boundary. | `validate.py` | 3 |
@@ -147,10 +149,16 @@
 | QTE-06 | The same review is quoted twice, or two quotes are near-duplicates | Reject it. The 3 quotes must come from 3 different reviews. | `validate.py` | 3 |
 | QTE-07 | The model quotes a `review_key` that isn't in the candidate list | Reject it | `validate.py` | 3 |
 | QTE-08 | A candidate contains profanity or abuse aimed at staff | Exclude it as a candidate. Words are **never** masked, since masking would break the verbatim rule. **[gap]** | `quotes.py` | 3 |
-| QTE-09 | A candidate is written in Devanagari or Hinglish | Follows Decision 6: readable Hinglish is allowed, and Devanagari is excluded in v1. Quotes are never translated. | `quotes.py` | 3 |
+| QTE-09 | A candidate is written in Devanagari or Hinglish | Excluded by construction: candidates come from the English-only analysis corpus (Decision 6, architecture §8.0). Quotes are never translated. | `quotes.py` | 3 |
 | QTE-10 | A quote contains `"` characters, Markdown (`**`, `#`) or HTML (`<b>`) | Escape it when rendering to Markdown and HTML, so it shows literally and can't change the layout | renderer | 3 |
 | QTE-11 | A quote alleges fraud by a named person or makes a legal threat | Excluded by the name filter (PII-05). Product-level complaints ("my money is stuck") are fine. | `quotes.py` | 3 |
 | QTE-12 | A quote mentions a competitor (Zerodha, Upstox) | Allowed. Competitor names aren't PII. | — | 3 |
+| QTE-13 | A candidate has capitalised product terms ("Mutual Fund", "Groww Team", "Customer Support") | Not a name. The name filter allowlists product and domain terms, and only flags capitalised pairs outside it or honorific patterns ("Mr", "sir", "named"). | `quotes.py` | 3 |
+| QTE-14 | Several candidates accuse Groww of "fraud", a "scam", being "rigged", "manipulating" prices or having "stolen" money | Allowed as product-level complaints (QTE-11), but at most one per pulse, ranked below reviews that describe a specific problem. | `quotes.py` | 3 |
+| QTE-16 | A candidate contains a `[redacted]` placeholder (for example a ticket number) | The excerpt must not include the placeholder. Unredacted candidates are preferred anyway. | `quotes.py`, `validate.py` | 3 |
+| QTE-17 | An excerpt starts or ends mid-sentence (34% of real reviews have no sentence punctuation) | Allowed on word boundaries. The renderer adds "…" outside the quote marks, from data, never from the model. | renderer | 3 |
+| QTE-18 | A Hinglish review was tagged `en` (about 1.8% of the corpus) | Excluded as a candidate by a short Hinglish-word check, so every quote reads as English. | `quotes.py` | 3 |
+| QTE-15 | The best candidate is a long review (over 300 characters or 25 words) | Allowed as a candidate. The excerpt must be 6–25 contiguous words on word boundaries. | `quotes.py`, `validate.py` | 3 |
 
 ---
 
@@ -166,6 +174,7 @@
 | CMP-06 | Model text includes links, HTML or script tags | Strip links and escape HTML in every model-written field | renderer | 3 |
 | CMP-07 | Model text isn't in English | The prompt requires English. Reject output whose detected language isn't English. | `validate.py` | 3 |
 | CMP-08 | The composition call is refused or cut off | Same handling as CLS-05 and CLS-06. If it still fails, the run fails and nothing is published. | `note.py` | 3 |
+| CMP-10 | A theme summary or action runs long, pushing the note toward 250 words | Field budgets: summary ≤ 15 words, action title plus rationale ≤ 18 words. Over budget fails with the field and its count, and the retry gets that message. | `validate.py` | 3 |
 | CMP-09 | A run that failed validation is passed to `publish` | `publish` refuses any run whose status isn't `validated` | `cli.py` | 4 |
 
 ---

@@ -37,9 +37,9 @@ Then create your local config (these copies are git-ignored):
 | `pulse themes discover \| approve \| show` | Propose, approve and show the 3–5 themes | 2 ✅ |
 | `pulse classify [--allow-large] [--no-wait]` | Assign new reviews to themes with Claude | 2 ✅ |
 | `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
-| `pulse compose --week 2026-W48` | Rank, pick quotes, write and validate the note | 3 |
+| `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with Claude and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
 | `pulse publish --week 2026-W48 [--dry-run]` | Google Doc and Gmail draft through MCP | 4 |
-| `pulse run [--until validate]` | The whole pipeline for one week | 5 |
+| `pulse run --until validate [--dry-run]` | Ingest, classify and compose for one week (publishing joins in Phase 4) | 3 ✅ (publish: 4) |
 
 Run any of them with `uv run pulse ...`. Global options: `--config-dir` (default `config`) and `-v` for progress logs.
 
