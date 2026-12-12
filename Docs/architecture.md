@@ -122,6 +122,7 @@ The design rests on three principles:
 │   │   ├── discover.py            # theme discovery (LLM) + approval gate
 │   │   ├── classify.py            # review → theme (LLM, batched, resumable)
 │   │   ├── evaluate.py            # `pulse eval classify`
+│   │   ├── reference.py           # `pulse themes check` (shares vs reference)
 │   │   └── rank.py                # weekly counts, ratings, WoW deltas
 │   ├── compose/
 │   │   ├── quotes.py              # candidate quote selection (code)
@@ -306,6 +307,7 @@ Reviews outside the corpus stay in the database and can be brought in later by c
   `{ themes: [{ theme_id, name, description, inclusion_rules, example_ids[] }] }`, with 3–5 themes enforced when the reply is validated. `example_ids` lists every sample review the model puts in each theme. That gives a rough coverage estimate for the person approving.
 - **Human gate:** the result goes to `config/themes.proposed.yaml` as a **proposal**, with the sample coverage in a comment header and no review text. `discover` won't overwrite an existing proposal without `--force`, so edits aren't lost. Someone reviews and edits it, then runs `pulse themes approve`. That stores the themes (including inclusion rules) as `taxonomy_ver = N`, retires the older versions and writes `config/themes.yaml`. Re-approving an unchanged file creates no new version.
 - **The database is the source of truth (THM-05):** classification reads the approved version from the database. `pulse themes show` warns when `config/themes.yaml` differs from it.
+- **Reference check:** `config/themes.reference.yaml` holds the reference taxonomy (implementation plan, Phase 3 "Theme clustering strategy") plus keyword-proxy shares in a `reference` block that approval ignores. After classification, `pulse themes check` compares each theme's share of classified corpus reviews with it and exits 1 when a theme is more than 5 points off or unassigned falls outside 14–20%. It reads counts only, never review text.
 - **Approve rules (G5):** `approve` rejects fewer than 3 or more than 5 themes, duplicate ids and empty descriptions. The pulse always shows 3 themes, so the taxonomy needs at least 3.
 - **Why freeze it:** a stable taxonomy makes week-over-week trends meaningful. If themes changed every week, trend arrows would mean nothing.
 - **When to re-discover:** manually, or the pipeline warns when more than 20% of the week's reviews are unassigned.
@@ -521,7 +523,7 @@ Both modes publish the same validated `pulse.md`, so the content is identical ei
 pulse [--config-dir DIR] [-v] <command>
 pulse ingest   [--since DATE] [--until DATE] [--source file|play_public]
 pulse audit    [--fixtures-dir DIR ...]
-pulse themes   discover [--sample-size N] [--seed N] [--force] | approve [--file PATH] | show
+pulse themes   discover [--sample-size N] [--seed N] [--force] | approve [--file PATH] | show | check [--reference PATH]
 pulse classify [--allow-large] [--no-wait]
 pulse eval     classify [--file tests/eval/classify_labeled.csv]
 pulse compose  [--week 2026-W48]

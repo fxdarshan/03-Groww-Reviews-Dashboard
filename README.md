@@ -35,6 +35,7 @@ Then create your local config (these copies are git-ignored):
 | `pulse ingest [--since] [--until] [--source]` | Fetch public Play Store reviews (or import an export), strip PII, store in SQLite | 1 ✅ |
 | `pulse audit` | Check the database and `out/` for PII, and test fixtures for the synthetic marker | 1 ✅ |
 | `pulse themes discover \| approve \| show` | Propose, approve and show the 3–5 themes | 2 ✅ |
+| `pulse themes check [--reference]` | Compare classified theme shares with `config/themes.reference.yaml`; exits 1 when a theme is more than 5 points off or unassigned is outside 14–20% | 3 ✅ |
 | `pulse classify [--allow-large] [--no-wait]` | Assign new reviews to themes with Claude | 2 ✅ |
 | `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
 | `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with Claude and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
@@ -72,10 +73,12 @@ Only the **analysis corpus** is themed: English reviews with more than 8 words (
 
 ```
 uv run pulse themes discover     # Claude proposes 3-5 themes -> config/themes.proposed.yaml
-# review and edit config/themes.proposed.yaml
+# review and edit config/themes.proposed.yaml; compare it with config/themes.reference.yaml
+# (or approve the reference directly: pulse themes approve --file config/themes.reference.yaml)
 uv run pulse themes approve      # freezes it as taxonomy v1 (database + config/themes.yaml)
 uv run pulse classify            # assigns every corpus review; re-runs only send new ones
 uv run pulse themes show         # themes with review counts
+uv run pulse themes check        # shares vs the reference proxy shares
 uv run pulse eval classify       # accuracy on tests/eval/classify_labeled.csv
 ```
 

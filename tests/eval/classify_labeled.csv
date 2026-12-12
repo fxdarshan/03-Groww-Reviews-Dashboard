@@ -1,0 +1,116 @@
+# SYNTHETIC: invented reviews labeled with config/themes.reference.yaml ids.
+# Regenerate with: uv run python scripts/make_eval_set.py
+id,rating,text,expected_theme
+ease-060,4,"Smooth experience overall, the portfolio view is clear and simple.",ease_of_use
+ease-021,4,"Great work team, user friendly design, I understood everything within a few minutes.",ease_of_use
+mone-030,2,KYC verification is stuck for two weeks even after uploading my PAN again. Please fix this soon.,money_account
+mone-000,1,My withdrawal request has been processing for five days and the money is not in my bank.,money_account
+rule-00,1,"My buy order failed because the app hung right at market open, lost a good entry price.",app_trading_reliability
+app_-090,2,Position screen does not refresh so I cannot square off my intraday trade in time.,app_trading_reliability
+mone-011,2,I added money through the bank but the balance never updated in the app. Please fix this soon.,money_account
+app_-050,3,The app becomes very slow when the market opens and buttons stop responding.,app_trading_reliability
+app_-091,1,Position screen does not refresh so I cannot square off my intraday trade in time. Please fix this soon.,app_trading_reliability
+none-05,4,"Nice, I installed it yesterday and will write a proper review later on.",
+none-09,5,My friend suggested this and I think it is good for everyone overall.,
+ease-020,5,"User friendly design, I understood everything within a few minutes. Keep it up.",ease_of_use
+mone-090,1,The bank mandate for my SIP fails and the amount gets deducted twice. Please fix this soon.,money_account
+char-031,1,"Really disappointed, the GST and other fees on small trades eat up all my profit.",charges_fees
+rule-10,3,Nice simple app overall but the charts lag badly during market hours every single day.,app_trading_reliability
+char-010,3,There are hidden charges on every order that are not shown before buying. Please fix this soon.,charges_fees
+cust-000,1,"Really disappointed, customer support never replies to my emails and the tickets close automatically.",customer_support
+none-07,1,"Bad bad bad, not happy at all with this one, really bad.",
+app_-070,1,Orders get stuck in pending state and the app shows a server error. Please fix this soon.,app_trading_reliability
+cust-020,1,"Really disappointed, there is no phone number to call and the help section goes in circles.",customer_support
+mone-010,1,"Really disappointed, I added money through the bank but the balance never updated in the app.",money_account
+mone-061,2,Account opening was rejected without any reason after I finished the documents. Please fix this soon.,money_account
+cust-061,1,"Really disappointed, worst customer service I have seen, the bot cannot understand simple questions.",customer_support
+ease-041,4,"Best app for a first time investor, everything is explained clearly. Keep it up.",ease_of_use
+app_-001,3,The app crashes every time I open the portfolio screen after the latest update.,app_trading_reliability
+none-06,3,"It is okay I guess, nothing special to say about it at the moment.",
+mone-080,1,They blocked my funds and I feel this is a fraud with my hard earned money. Please fix this soon.,money_account
+mone-081,1,"Really disappointed, they blocked my funds and I feel this is a fraud with my hard earned money.",money_account
+ease-000,5,"Very simple and clean interface, perfect for beginners like me. Keep it up.",ease_of_use
+app_-061,2,"Really disappointed, after the new update the watchlist shows blank screens and an error message.",app_trading_reliability
+mone-060,2,"Really disappointed, account opening was rejected without any reason after I finished the documents.",money_account
+none-10,3,"Average app, could be better, could be worse, who knows really.",
+app_-021,3,Charts freeze during market hours and the prices lag behind by several seconds.,app_trading_reliability
+rule-04,1,KYC is pending for a month and the support chat just keeps saying wait for some more days.,money_account
+char-040,3,Charges for options trading went up suddenly and nobody explained why. Please fix this soon.,charges_fees
+cust-050,2,The help desk marked my complaint as resolved without even reading it.,customer_support
+rule-01,2,Could not exit my option position because the app froze on the order screen during expiry.,app_trading_reliability
+ease-050,4,Starting a SIP took only two taps and the dashboard is easy to read. Keep it up.,ease_of_use
+none-08,2,I expected much more after seeing all the advertisements on television.,
+cust-041,2,Support agents keep transferring my chat and nobody actually solves anything. Please fix this soon.,customer_support
+ease-031,4,"Great work team, the layout is neat and finding any stock or fund is quick.",ease_of_use
+app_-081,2,"Really disappointed, please add more drawing tools on the chart and allow bigger watchlists.",app_trading_reliability
+app_-051,1,The app becomes very slow when the market opens and buttons stop responding. Please fix this soon.,app_trading_reliability
+ease-030,5,The layout is neat and finding any stock or fund is quick.,ease_of_use
+ease-070,4,I like how easy it is to compare mutual funds before investing. Keep it up.,ease_of_use
+rule-05,1,"Money was debited but not added to my balance, and customer care gives no useful answer.",money_account
+mone-070,2,An amount was debited from my bank but never credited to my trading balance.,money_account
+cust-040,1,"Really disappointed, support agents keep transferring my chat and nobody actually solves anything.",customer_support
+char-051,2,The cost of each sell order is too high for small investors like me. Please fix this soon.,charges_fees
+none-02,1,"Very bad experience, I am deleting this right now and never coming back.",
+char-021,2,They started charging an annual maintenance fee without informing users. Please fix this soon.,charges_fees
+mone-001,2,"Really disappointed, my withdrawal request has been processing for five days and the money is not in my bank.",money_account
+char-071,1,"Really disappointed, pricing is no longer competitive since other apps charge zero brokerage.",charges_fees
+mone-021,1,The refund for my cancelled IPO application has still not come back to my account.,money_account
+char-011,1,"Really disappointed, there are hidden charges on every order that are not shown before buying.",charges_fees
+app_-030,3,My stop loss order did not trigger even though the price crossed the level. Please fix this soon.,app_trading_reliability
+none-03,5,"Good app good app good app, nice nice nice and very good.",
+cust-001,2,Customer support never replies to my emails and the tickets close automatically. Please fix this soon.,customer_support
+rule-11,3,"Easy to use and clean, but the brokerage charges are higher than most other apps.",charges_fees
+app_-011,1,Login keeps failing because the OTP never arrives on my phone.,app_trading_reliability
+cust-030,1,Every time I contact customer care they ask me to wait forty eight hours. Please fix this soon.,customer_support
+none-04,5,"Five stars from my side, keep growing and all the best to the team.",
+ease-071,4,"Great work team, I like how easy it is to compare mutual funds before investing.",ease_of_use
+rule-08,2,Trading is fine but the brokerage on every intraday order is far too high compared to others.,charges_fees
+cust-070,1,I raised a ticket a month ago and still have not received a single response.,customer_support
+cust-021,1,There is no phone number to call and the help section goes in circles. Please fix this soon.,customer_support
+cust-071,1,"Really disappointed, I raised a ticket a month ago and still have not received a single response.",customer_support
+char-060,2,"Really disappointed, a penalty fee was charged on my account and I do not know the reason.",charges_fees
+app_-060,1,After the new update the watchlist shows blank screens and an error message. Please fix this soon.,app_trading_reliability
+mone-020,2,The refund for my cancelled IPO application has still not come back to my account. Please fix this soon.,money_account
+cust-060,2,"Worst customer service I have seen, the bot cannot understand simple questions. Please fix this soon.",customer_support
+ease-010,4,Investing in mutual funds through SIP is smooth and easy to track.,ease_of_use
+none-01,1,Totally useless and a complete waste of time for everyone who uses it.,
+char-020,3,"Really disappointed, they started charging an annual maintenance fee without informing users.",charges_fees
+rule-06,1,The problem itself was small but support took three weeks and five tickets to answer once.,customer_support
+ease-001,4,"Very simple and clean interface, perfect for beginners like me.",ease_of_use
+app_-080,2,Please add more drawing tools on the chart and allow bigger watchlists. Please fix this soon.,app_trading_reliability
+char-061,1,A penalty fee was charged on my account and I do not know the reason.,charges_fees
+mone-031,1,"Really disappointed, KYC verification is stuck for two weeks even after uploading my PAN again.",money_account
+char-030,3,The GST and other fees on small trades eat up all my profit. Please fix this soon.,charges_fees
+mone-071,1,"Really disappointed, an amount was debited from my bank but never credited to my trading balance.",money_account
+mone-050,1,"Really disappointed, money sent for US stocks is pending for a week with no clear status.",money_account
+char-041,3,Charges for options trading went up suddenly and nobody explained why.,charges_fees
+none-11,1,"Pathetic, simply pathetic, there is nothing more to say about this.",
+cust-010,1,The chat support only sends copy paste answers that do not address my question.,customer_support
+app_-020,3,Charts freeze during market hours and the prices lag behind by several seconds. Please fix this soon.,app_trading_reliability
+rule-12,3,"Good app for beginners, however my withdrawals always take three days to reach the bank.",money_account
+rule-07,2,"I only had a simple question about reports, yet nobody from support ever answered it.",customer_support
+app_-031,2,My stop loss order did not trigger even though the price crossed the level.,app_trading_reliability
+ease-040,4,"Best app for a first time investor, everything is explained clearly.",ease_of_use
+rule-02,2,"The SIP page keeps crashing whenever I try to change the amount, please fix the bug.",app_trading_reliability
+app_-041,1,On expiry day the option chain would not load at all for the whole morning. Please fix this soon.,app_trading_reliability
+app_-000,1,The app crashes every time I open the portfolio screen after the latest update. Please fix this soon.,app_trading_reliability
+none-00,1,"Worst app ever, do not install this under any circumstances whatsoever.",
+rule-09,2,I trade options daily and the hidden charges per order add up to a big amount monthly.,charges_fees
+mone-041,1,I cannot link my new bank account because verification fails every time.,money_account
+char-070,3,Pricing is no longer competitive since other apps charge zero brokerage. Please fix this soon.,charges_fees
+ease-011,4,"Great work team, investing in mutual funds through SIP is smooth and easy to track.",ease_of_use
+app_-010,1,"Really disappointed, login keeps failing because the OTP never arrives on my phone.",app_trading_reliability
+cust-011,2,The chat support only sends copy paste answers that do not address my question. Please fix this soon.,customer_support
+app_-040,1,On expiry day the option chain would not load at all for the whole morning.,app_trading_reliability
+mone-040,1,I cannot link my new bank account because verification fails every time. Please fix this soon.,money_account
+mone-051,1,Money sent for US stocks is pending for a week with no clear status.,money_account
+app_-071,1,"Really disappointed, orders get stuck in pending state and the app shows a server error.",app_trading_reliability
+char-001,1,Brokerage charges are much higher than other brokers for intraday trading. Please fix this soon.,charges_fees
+char-050,1,"Really disappointed, the cost of each sell order is too high for small investors like me.",charges_fees
+char-000,3,Brokerage charges are much higher than other brokers for intraday trading.,charges_fees
+cust-031,2,"Really disappointed, every time I contact customer care they ask me to wait forty eight hours.",customer_support
+ease-051,4,"Great work team, starting a SIP took only two taps and the dashboard is easy to read.",ease_of_use
+ease-061,5,"Great work team, smooth experience overall, the portfolio view is clear and simple.",ease_of_use
+cust-051,2,The help desk marked my complaint as resolved without even reading it. Please fix this soon.,customer_support
+mone-091,2,The bank mandate for my SIP fails and the amount gets deducted twice.,money_account
+rule-03,1,My withdrawal is stuck for a week and customer support has not replied to any of my tickets.,money_account

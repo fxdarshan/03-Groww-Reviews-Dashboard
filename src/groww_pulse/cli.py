@@ -33,6 +33,7 @@ from groww_pulse.analyze.discover import (
 )
 from groww_pulse.analyze.evaluate import EvalError, load_labeled, run_eval
 from groww_pulse.analyze.rank import RankError
+from groww_pulse.analyze.reference import check_shares, load_reference
 from groww_pulse.compose.pipeline import ComposeError, ComposeReport, compose_week, parse_week
 from groww_pulse.compose.quotes import QuoteError
 from groww_pulse.config import ConfigError, Settings, load_settings
@@ -552,6 +553,44 @@ def themes_show(ctx: typer.Context) -> None:
             "uses the approved one; run `pulse themes approve` to change it.",
             err=True,
         )
+
+
+@themes_app.command("check")
+def themes_check(
+    ctx: typer.Context,
+    reference: Annotated[
+        Path | None,
+        typer.Option("--reference", help="Reference file (default config/themes.reference.yaml)."),
+    ] = None,
+) -> None:
+    """Compare classified theme shares with the reference taxonomy's shares."""
+    path = reference or ctx.obj["config_dir"] / "themes.reference.yaml"
+    try:
+        settings = _settings(ctx)
+        ref = load_reference(path)
+        with _database(settings) as conn:
+            taxonomy = active_taxonomy(conn)
+            if taxonomy is None:
+                _fail("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
+            counts = theme_counts(conn, taxonomy.version)
+        report = check_shares(ref, [t.id for t in taxonomy.themes], counts)
+    except AnalysisErrors as exc:
+        _fail(str(exc))
+    typer.echo(
+        f"Taxonomy v{taxonomy.version}: {report.classified} classified reviews compared with "
+        f"{path.as_posix()} (tolerance {ref.tolerance_points:g} points)"
+    )
+    for row in report.rows:
+        ref_text = "  —" if row.reference is None else f"{row.reference:4.0%}"
+        mark = "!" if row.flag else " "
+        typer.echo(
+            f" {mark} {row.theme_id:28s} {row.count:5d}  {row.share:4.0%}  (reference {ref_text})"
+        )
+        if row.flag:
+            typer.echo(f"      {row.flag}")
+    if report.flagged:
+        _fail(f"{len(report.flagged)} row(s) need a look before trusting the ranking.")
+    typer.echo("All shares are within the reference tolerance.")
 
 
 def _window(settings: Settings) -> tuple[date, date]:

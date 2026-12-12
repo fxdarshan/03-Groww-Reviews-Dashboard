@@ -213,6 +213,7 @@ def read_taxonomy_file(path: Path) -> list[Theme]:
     if not isinstance(data, dict):
         raise TaxonomyError(f"{path} must be a mapping with a 'themes' list.")
     data.pop("taxonomy_ver", None)  # approve assigns the version
+    data.pop("reference", None)  # reference shares are for `pulse themes check` only
     try:
         return Taxonomy.model_validate(data).themes
     except ValidationError as exc:

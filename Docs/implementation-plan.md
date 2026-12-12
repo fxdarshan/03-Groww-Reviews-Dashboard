@@ -146,7 +146,7 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
    - Save each batch to the `jobs` table (architecture §7) before waiting on it, so a crashed run can resume.
    - Stop before any LLM call when more than `max_reviews_per_run` reviews need classifying, unless `--allow-large` is passed.
    - Warn when more than 20% of the reporting week is unassigned.
-6. **Eval set** (`tests/eval/classify_labeled.csv`, `pulse eval classify`): about 100 synthetic or hand-labeled scrubbed reviews. The command reports accuracy, unassigned rate and a per-theme confusion table.
+6. **Eval set** (`tests/eval/classify_labeled.csv`, `pulse eval classify`): 113 synthetic reviews from `scripts/make_eval_set.py`, labelled with the reference ids (Phase 3 "Theme clustering strategy"), 13 of them overlap cases for the inclusion rules and 12 that should stay unassigned. Relabel it if the approved ids differ. The command reports accuracy, unassigned rate and a per-theme confusion table.
 
 ### Tests
 
@@ -261,18 +261,26 @@ Why not A or B: A leaves a quarter of reviews unassigned. B mixes two owners (Pr
 - Praise that names a specific problem area goes to that area. Pure praise → `ease_of_use`. Vague anger with no topic → unassigned.
 - Feature requests (more chart tools, more watchlist capacity) → `app_trading_reliability`, as trading-screen gaps.
 
+**Built (2026-12-12).**
+- `config/themes.reference.yaml`: option C with descriptions and inclusion rules, plus a `reference` block with the proxy shares, a 5-point tolerance and the 14–20% unassigned range. `pulse themes approve` ignores the block, so the file can be approved as is: `pulse themes approve --file config/themes.reference.yaml`.
+- `pulse themes check [--reference PATH]` (`analyze/reference.py`): after `pulse classify`, prints each theme's count and share next to its reference share, flags gaps over 5 points (with direction) and unassigned outside 14–20%, and exits 1 if anything is flagged. Counts only, never review text.
+- `tests/eval/classify_labeled.csv`: the eval set described in Phase 2, labelled with these ids.
+- 17 tests in `tests/test_reference.py`; the suite is at 260.
+
 **How this feeds the pipeline.**
 - **Phase 2 (real run):**
   - Run `pulse themes discover` as built.
   - At the approval gate, compare the proposal with option C. Accept it, or edit `themes.proposed.yaml` toward C (ids, descriptions and the inclusion rules above) before `pulse themes approve`.
   - Changing the seed areas in the prompt instead would mean `discover-v2`. That's not needed unless the proposal is far off.
 - **Classification check:**
-  - After `pulse classify`, compare each theme's share with the proxy above. They should land within about 5 points, with 14–20% unassigned.
+  - After `pulse classify`, run `pulse themes check` to compare each theme's share with the proxy shares. They should land within about 5 points, with 14–20% unassigned.
   - A large gap means the inclusion rules are unclear. Read 20 reviews from that theme before tuning.
-  - The ~100-review synthetic eval set (`tests/eval/classify_labeled.csv`) is labelled with the approved ids.
+  - The 113-review synthetic eval set (`tests/eval/classify_labeled.csv`) is labelled with the option C ids; relabel it if the approved ids differ.
 - **Ranking (task 1):**
-  - With option C the top 3 by count is almost the same every week: reliability, money and support. So week-over-week change and the spike flag carry most of the weekly news.
-  - The positive voice reaches the page mainly through the quote rating spread (task 2), because `ease_of_use` is rarely in the top 3.
+  - Applying the inclusion rules in order (root problem first), the proxy shares are reliability 31%, money and account 24%, ease of use 14%, charges 10%, customer support 7%, unassigned 14.5%. Support shrinks because most support complaints follow a money or app problem and go to that root theme.
+  - So the weekly top 3 (W38–W48) is reliability and money every week, then ease of use in 8 of 11 weeks, charges in 2 and support in 1. The table above (support counted first) overstated support. Week-over-week change and the spike flag carry most of the weekly news.
+  - The positive voice reaches the page through `ease_of_use` in most weeks and through the quote rating spread (task 2).
+  - If Support needs its own line every week, that's a scope decision (rank support separately, or loosen the root-problem rule), not a classifier fix.
   - Keep ranking by count for v1, since the brief asks what users talk about most. A "biggest mover" call-out is a candidate for later, not v1.
 - **Taxonomy drift:** with a frozen taxonomy, a new issue (an outage, a policy change) first shows up as a rise in unassigned reviews. The existing 20% unassigned warning is the trigger to re-run discovery.
 

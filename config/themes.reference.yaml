@@ -1,0 +1,59 @@
+# Reference taxonomy: option C from the Phase 3 "Theme clustering strategy" in
+# Docs/implementation-plan.md. It's the yardstick for the Phase 2 approval gate:
+#   - compare `pulse themes discover` output with these themes, or approve this file
+#     directly:  uv run pulse themes approve --file config/themes.reference.yaml
+#   - after `pulse classify`, run `uv run pulse themes check` to compare real shares
+#     with the `reference` block below.
+# The shares are a keyword proxy over the 1,387-review analysis corpus (13 Sep - 5 Dec
+# 2026), applying the inclusion rules in order. They're a sanity check, not ground truth.
+
+themes:
+  - id: app_trading_reliability
+    name: App & trading reliability
+    description: >-
+      The app or a trade fails: crashes, login and OTP, slowness, glitches, orders or
+      charts that fail, problems during F&O expiry, broken updates, trading-screen gaps.
+    inclusion_rules:
+      - A technical failure wins over the feature it happened in (an order that failed because the app hung goes here).
+      - Feature requests for the trading screens (more chart tools, more watchlist capacity) go here.
+  - id: money_account
+    name: Money & account
+    description: >-
+      Money and account access: adding money, withdrawals, refunds, US-stock and forex
+      transfers, bank linking, KYC and account opening, money-related fraud claims.
+    inclusion_rules:
+      - The root problem wins over the follow-up (money stuck plus no reply from support goes here).
+      - KYC, PAN, Aadhaar and account-opening problems go here.
+  - id: customer_support
+    name: Customer support
+    description: >-
+      The support experience itself: no response, canned replies, closed tickets,
+      unhelpful agents.
+    inclusion_rules:
+      - Only when the support experience is the main complaint, not a follow-up to another problem.
+  - id: charges_fees
+    name: Charges & fees
+    description: >-
+      Brokerage, hidden or high charges, AMC, GST and pricing compared with other brokers.
+    inclusion_rules:
+      - Any review whose main point is cost goes here, even when it mentions trading.
+  - id: ease_of_use
+    name: Ease of use
+    description: >-
+      What users value: a simple interface, beginner friendly, a smooth mutual fund and SIP
+      experience.
+    inclusion_rules:
+      - Pure praise goes here; praise that names a specific problem goes to that problem's theme.
+      - Vague anger with no topic ("worst app") stays unassigned.
+
+reference:
+  # Share of classified analysis-corpus reviews, from the keyword proxy.
+  shares:
+    app_trading_reliability: 0.31
+    money_account: 0.24
+    ease_of_use: 0.14
+    charges_fees: 0.10
+    customer_support: 0.07
+  unassigned: 0.145
+  tolerance_points: 5
+  unassigned_range: [0.14, 0.20]
