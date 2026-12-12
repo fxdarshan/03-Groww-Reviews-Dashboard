@@ -213,6 +213,69 @@ Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only i
 
 **First real target week:** `2026-W48` (23–29 Nov 2026), the last complete week as of 2026-12-06 in Asia/Kolkata. It has 760 reviews, 104 in the analysis corpus, and 91 quote-length candidates. W49 is partial until the next ingest.
 
+### Theme clustering strategy (analysed 2026-12-12 from `data/reviews_clean.json`)
+
+Ranking can only be as good as the themes behind it. This section sets the reference taxonomy that the Phase 2 discovery output is judged against at the approval gate.
+
+**Input.** `data/reviews_clean.json` is the analysis corpus exported from `data/pulse.db`: 1,387 English reviews with more than 8 words, PII scrubbed at ingest, dated 13 Sep – 5 Dec 2026. Each entry has `review_key`, `date`, `week`, `rating`, `text` and `was_redacted`. The file is git-ignored and is never committed. The analysis used keyword rules, not Claude, so its numbers are a **proxy** to check the real classification against, not the classification itself.
+
+**What reviewers talk about.** These are keyword hits; one review can hit several areas.
+
+| Area | Signals | Reviews | Avg ★ | 1–2★ |
+| --- | --- | --- | --- | --- |
+| Trading and execution | orders, charts, F&O, expiry, stop loss, square-off, glitches while trading | 513 (37%) | 2.7 | 51% |
+| Ease of use (praise) | "user friendly", "easy to use", "easy to understand", clean interface, beginners | 371 (27%) | 4.3 | 12% |
+| App stability and login | crashes, login, OTP, slow, loading, "not working", bad updates | 318 (23%) | 2.3 | 62% |
+| Customer support | "customer support / care / service", no response, tickets, chat | 224 (16%) | **1.7** | **79%** |
+| Money movement | add money, withdrawals, refunds, bank, US-stock and forex transfers | 186 (13%) | 2.2 | 66% |
+| Charges and fees | brokerage, "charges high", hidden charges, AMC, GST | 186 (13%) | 2.4 | 61% |
+| Mutual funds and SIP | mutual funds, SIPs, NAV, redemption | 166 (12%) | 3.2 | 37% |
+| Trust and privacy | fraud, scam, rigged, data leaks, privacy | 121 (9%) | 1.9 | 77% |
+| KYC and account | KYC, verification, PAN, Aadhaar, demat or bank account linking | 71 (5%) | 2.0 | 70% |
+
+- **Overlap is the norm.** 56% of reviews touch two or more areas. The biggest overlaps are stability with trading (139 reviews), ease of use with trading (125), and charges or support with trading (80 each). Classification is single-label, so the inclusion rules must say which area wins (below).
+- **About 14% fit no area.** That's 201 reviews, mostly generic 5★ praise (96) and vague 1★ anger (65, for example "worst app ever"). These should stay unassigned rather than force a theme.
+- **Nine areas must become at most five.** The brief caps themes at 5, and three areas are too small to stand alone: KYC (5%), trust (9%) and mutual funds (12%).
+
+**Three ways to cut it to five**, compared on the proxy:
+
+| Option | Themes | Assigned | Weekly top 3 (11 full weeks, W38–W48) |
+| --- | --- | --- | --- |
+| A. Problems only | reliability · trading and investing · money and account · charges · support | 75%: fails the 80% target | trading 11, money 10, support 9, reliability 3 |
+| B. Praise in, charges merged with support | ease of use · reliability · trading and investing · money and account · charges and support | 86% | money 11, trading 11, charges-and-support 10 |
+| **C. Praise in, support kept separate (recommended)** | ease of use · app and trading reliability · money and account · customer support · charges and fees | **84%** | reliability 11, money 10, support 9, ease of use 2, charges 1 |
+
+**Recommendation: option C**, as the reference for the approval gate:
+
+1. **`app_trading_reliability`** — the app or a trade fails: crashes, login and OTP, slowness, glitches, orders or charts that fail, problems during F&O expiry, broken updates.
+2. **`money_account`** — money and account access: adding money, withdrawals, refunds, US-stock and forex transfers, bank linking, KYC and account opening. Money-related "fraud" claims go here.
+3. **`customer_support`** — the support experience itself: no response, canned replies, closed tickets. This is the most negative area (★1.7, 79% 1–2★) and the one the Support audience owns.
+4. **`charges_fees`** — brokerage, hidden or high charges, AMC, GST, pricing compared with other brokers.
+5. **`ease_of_use`** — what users value: a simple interface, beginner friendly, a smooth mutual fund and SIP experience. This is the only positive theme. Without it the corpus can't reach 80% assigned, and the note loses its balance.
+
+Why not A or B: A leaves a quarter of reviews unassigned. B mixes two owners (Product for charges, Support for service) in one theme, which makes its action ideas vague.
+
+**Inclusion rules for overlaps** (these go into the approved `themes.yaml`):
+- A technical failure wins over the feature it happened in: an order that failed because the app hung → `app_trading_reliability`.
+- The root problem wins over the follow-up: money stuck plus no reply from support → `money_account`. A review goes to `customer_support` only when the support experience is the main complaint.
+- Praise that names a specific problem area goes to that area. Pure praise → `ease_of_use`. Vague anger with no topic → unassigned.
+- Feature requests (more chart tools, more watchlist capacity) → `app_trading_reliability`, as trading-screen gaps.
+
+**How this feeds the pipeline.**
+- **Phase 2 (real run):**
+  - Run `pulse themes discover` as built.
+  - At the approval gate, compare the proposal with option C. Accept it, or edit `themes.proposed.yaml` toward C (ids, descriptions and the inclusion rules above) before `pulse themes approve`.
+  - Changing the seed areas in the prompt instead would mean `discover-v2`. That's not needed unless the proposal is far off.
+- **Classification check:**
+  - After `pulse classify`, compare each theme's share with the proxy above. They should land within about 5 points, with 14–20% unassigned.
+  - A large gap means the inclusion rules are unclear. Read 20 reviews from that theme before tuning.
+  - The ~100-review synthetic eval set (`tests/eval/classify_labeled.csv`) is labelled with the approved ids.
+- **Ranking (task 1):**
+  - With option C the top 3 by count is almost the same every week: reliability, money and support. So week-over-week change and the spike flag carry most of the weekly news.
+  - The positive voice reaches the page mainly through the quote rating spread (task 2), because `ease_of_use` is rarely in the top 3.
+  - Keep ranking by count for v1, since the brief asks what users talk about most. A "biggest mover" call-out is a candidate for later, not v1.
+- **Taxonomy drift:** with a frozen taxonomy, a new issue (an outage, a policy change) first shows up as a rise in unassigned reviews. The existing 20% unassigned warning is the trigger to re-run discovery.
+
 ### Word budget
 
 The template must leave room under 250 words. These budgets are enforced by the validators with specific error messages, and the prompt states them:
