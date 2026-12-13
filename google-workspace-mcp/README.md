@@ -476,9 +476,7 @@ Do 11.1 first: publish the consent screen, sign in again locally (`--auth`), and
 
 ### 12.2 Create the web service
 
-1. Open your Render project → **New → Web Service** → connect GitHub and pick a repository:
-   - **Easiest:** the standalone repo `MCP-Server-Groww-Reviews-DashBoard`. The `Dockerfile` is at its top level, so leave **Root Directory** empty.
-   - **Or** the Groww repo `03-Groww-Reviews-Dashboard`: set **Root Directory** to `google-workspace-mcp`.
+1. Open your Render project → **New → Web Service** → connect GitHub and pick the MCP server repo, [`fxdarshan/MCP-Server-Groww-Reviews-DashBoard`](https://github.com/fxdarshan/MCP-Server-Groww-Reviews-DashBoard). The `Dockerfile` is at its top level, so leave **Root Directory** empty. (The Groww project repo, `03-Groww-Reviews-Dashboard`, is not the one to deploy.)
 2. Settings:
 
 | Field | Value |
