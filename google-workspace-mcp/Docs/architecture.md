@@ -2,7 +2,7 @@
 
 > Source brief: [problem-statement.md](problem-statement.md). This document describes **how** we build it. Where this file and the brief disagree, the brief wins and this file gets updated.
 
-**Status:** v1.1, implemented · **Last updated:** 2026-12-05 · v1.1 matches the code: MCP SDK 2.x (`MCPServer`), sign-in check order, logging details
+**Status:** v1.2, implemented · **Last updated:** 2026-12-13 · v1.2 adds the hosted HTTP mode for Railway (§17); v1.1 matched the code to MCP SDK 2.x
 
 A small local **MCP server** that Claude Desktop starts over `stdio`. It exposes exactly two tools, `send_email` and `append_to_google_doc`, which act on the user's own Google account through the official Gmail and Google Docs APIs.
 
@@ -126,13 +126,15 @@ The upper bounds protect against breaking major releases. `mcp.server.fastmcp` e
 
 ```text
 google-workspace-mcp/
-├── server.py              # MCPServer app, the two tools, CLI modes (--auth, --check), logging setup
+├── server.py              # create_server(), the two tools, CLI modes (--auth, --check, --http), logging setup
+├── http_server.py         # hosted mode (§17): Streamable HTTP, bearer auth, Host check, /healthz
 ├── google_auth.py         # paths, token load/refresh/save, consent flow, Gmail/Docs client factories
 ├── gmail_service.py       # email validation, MIME build, users.messages.send
 ├── docs_service.py        # document ID + content validation, documents.get, documents.batchUpdate
 ├── errors.py              # ToolFailure + error codes, Google/network exception → code mapping
 ├── requirements.txt
 ├── requirements-dev.txt
+├── Dockerfile, .dockerignore, railway.json   # Railway packaging (§17)
 ├── pytest.ini             # testpaths + pythonpath
 ├── ruff.toml              # optional lint settings
 ├── .gitignore
@@ -792,3 +794,41 @@ This server is a **separate proof of concept**. It is not wired into the Groww p
 - The pulse pipeline **creates or updates** a document each week. This server only **appends** to an existing document.
 
 If this server is later reused for the pulse, those two tools would be a deliberate v2 change to this design, recorded here first, and checked against the Groww project's own rules (draft only, MCP-first, no PII).
+
+---
+
+## 17. Hosted mode (Railway)
+
+Added in v1.2. The full plan, runbooks and checklists are in [deployment-plan.md](deployment-plan.md). This section records what the code does.
+
+### 17.1 Run modes
+
+`server.py` builds the server with `create_server(**kwargs)`, which registers the same two tools on a fresh `MCPServer`. The module-level `mcp = create_server()` is the stdio server, unchanged. `python server.py --http` calls `http_server.main()`, which builds a second server with auth and serves it with uvicorn on `0.0.0.0:$PORT`.
+
+### 17.2 HTTP app (`http_server.py`)
+
+| Piece | Behaviour |
+| --- | --- |
+| `/mcp` | Streamable HTTP, `stateless_http=True` and `json_response=True`. Nothing is lost on restart; replies are plain JSON. |
+| Bearer auth | `MCPServer(token_verifier=StaticTokenVerifier, auth=AuthSettings(issuer_url=https://<host>, resource_server_url=None))`. The SDK's `RequireAuthMiddleware` returns 401 before any tool runs. The comparison is constant-time (`hmac.compare_digest`). No protected-resource metadata is published, since there is no OAuth authorization server. |
+| Host / Origin check | `TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[host, host:*], allowed_origins=[])`. A wrong `Host` gets 421; any browser `Origin` gets 403. |
+| `/healthz` | `custom_route`, GET, no auth, no Host check (Railway's checker uses its own hostname), never calls Google. |
+| Fail closed | `load_config()` refuses to start (exit code 2, message on stderr) if `MCP_AUTH_TOKEN` is under 32 characters, if `PUBLIC_HOST` / `RAILWAY_PUBLIC_DOMAIN` is missing, or if `PORT` is not a number. |
+| Logs | uvicorn access log off; `mcp.server.streamable_http` raised to WARNING (stateless mode logs a line per request otherwise). Invalid tokens are logged as a warning, without the token. |
+
+### 17.3 Credentials from variables (`google_auth.py`)
+
+- `GOOGLE_TOKEN_JSON`, when set, takes priority over the token file. It is parsed once, scope-checked, cached in memory, and refreshed in memory only, never written to disk. A changed variable value is reloaded. Refresh failure gives `AUTH_REQUIRED`, telling the user to re-run `--auth` locally and update the variable.
+- `GOOGLE_CLIENT_SECRET_JSON`, when set, takes priority over the client file. It goes through the same Desktop-app check.
+- `--check` reports which source it used. `--auth` refuses to run while `GOOGLE_TOKEN_JSON` is set, so it never writes a file the server would ignore.
+
+### 17.4 Packaging
+
+- `Dockerfile`: `python:3.12-slim`, installs `requirements.txt`, copies only the six `.py` modules, runs as non-root uid 10001, `CMD python server.py --http`.
+- `.dockerignore` excludes `credentials/`, every `*.json` except `railway.json`, `.venv`, tests and docs.
+- `railway.json`: Dockerfile builder, `/healthz` health check, restart `ON_FAILURE` (5 retries), 1 replica, sleeping off, watch pattern `/google-workspace-mcp/**`.
+
+### 17.5 Tests
+
+`tests/test_http.py` covers config fail-closed cases, 401 without or with a wrong token (and that no tool runs), tool listing and a tool call over HTTP, wrong Host (421), browser Origin (403), `/healthz` with any Host, and the uvicorn options. `tests/test_google_auth.py` covers the `GOOGLE_TOKEN_JSON` and `GOOGLE_CLIENT_SECRET_JSON` paths.
+

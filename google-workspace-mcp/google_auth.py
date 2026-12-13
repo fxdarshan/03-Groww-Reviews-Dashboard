@@ -41,12 +41,24 @@ PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_CREDENTIALS_DIR = PROJECT_DIR / "credentials"
 ENV_CLIENT_SECRET = "GWS_MCP_CLIENT_SECRET"
 ENV_TOKEN = "GWS_MCP_TOKEN"
+# Hosted mode (Railway): the full JSON text of each file, set as a secret variable.
+# When set, these take priority over the file paths above.
+ENV_CLIENT_SECRET_JSON = "GOOGLE_CLIENT_SECRET_JSON"
+ENV_TOKEN_JSON = "GOOGLE_TOKEN_JSON"
 
 HTTP_TIMEOUT_SECONDS = 30
 CONSENT_TIMEOUT_SECONDS = 300
 
 _AUTH_COMMAND = "python server.py --auth"
 _credentials_lock = threading.Lock()
+# Credentials loaded from GOOGLE_TOKEN_JSON live here, so refreshed access tokens are
+# reused in memory (the container disk is ephemeral and the variable is read-only).
+_env_credentials: Credentials | None = None
+_env_credentials_source: str | None = None
+
+
+def using_env_token() -> bool:
+    return bool(os.environ.get(ENV_TOKEN_JSON, "").strip())
 
 
 # --- Paths -----------------------------------------------------------------------------
@@ -68,7 +80,21 @@ def token_path() -> Path:
 
 
 def load_client_config(path: Path | None = None) -> dict:
-    """Read and check the OAuth client JSON downloaded from Google Cloud."""
+    """Read and check the OAuth client JSON downloaded from Google Cloud.
+
+    GOOGLE_CLIENT_SECRET_JSON (hosted mode) takes priority over the file.
+    """
+    env_json = os.environ.get(ENV_CLIENT_SECRET_JSON, "").strip()
+    if env_json and path is None:
+        try:
+            config = json.loads(env_json)
+        except ValueError:
+            raise ToolFailure(
+                CLIENT_SECRET_INVALID,
+                f"{ENV_CLIENT_SECRET_JSON} is not valid JSON. Paste the whole content of "
+                "client_secret.json into that variable.",
+            ) from None
+        return _check_client_config(config)
     path = path or client_secret_path()
     if not path.is_file():
         raise ToolFailure(
@@ -84,6 +110,10 @@ def load_client_config(path: Path | None = None) -> dict:
             f"The OAuth client file at {path} could not be read as JSON. Download it again "
             "from Google Cloud Console.",
         ) from None
+    return _check_client_config(config)
+
+
+def _check_client_config(config: object) -> dict:
     installed = config.get("installed") if isinstance(config, dict) else None
     if not isinstance(installed, dict) or not installed.get("client_id"):
         raise ToolFailure(
@@ -91,7 +121,7 @@ def load_client_config(path: Path | None = None) -> dict:
             "The OAuth client file is not a 'Desktop app' client. In Google Cloud Console "
             "create a new OAuth client with application type 'Desktop app' and download it.",
         )
-    return config
+    return config  # type: ignore[return-value]
 
 
 # --- Token -----------------------------------------------------------------------------
@@ -135,6 +165,8 @@ def get_credentials() -> Credentials:
     Raises ToolFailure (AUTH_REQUIRED, CLIENT_SECRET_*, NETWORK_ERROR). Never opens a browser.
     """
     with _credentials_lock:
+        if using_env_token():
+            return _get_env_credentials()
         path = token_path()
         if not path.is_file():
             load_client_config()  # Tell the user about a missing client file first.
@@ -179,6 +211,61 @@ def get_credentials() -> Credentials:
                 # The refreshed token still works for this call; it just is not persisted.
                 log.warning("Could not save refreshed token: %s", type(exc).__name__)
         return creds
+
+
+def _get_env_credentials() -> Credentials:
+    """Hosted mode: credentials from GOOGLE_TOKEN_JSON, refreshed in memory only.
+
+    Caller holds _credentials_lock.
+    """
+    global _env_credentials, _env_credentials_source
+    raw = os.environ.get(ENV_TOKEN_JSON, "").strip()
+    fix = (
+        f"On your PC run {_AUTH_COMMAND}, then paste the new token.json into the "
+        f"{ENV_TOKEN_JSON} variable. Nothing was sent or changed."
+    )
+    if _env_credentials is None or _env_credentials_source != raw:
+        try:
+            info = json.loads(raw)
+            creds = Credentials.from_authorized_user_info(info)
+        except (ValueError, KeyError, TypeError):
+            raise ToolFailure(
+                AUTH_REQUIRED, f"{ENV_TOKEN_JSON} is not a valid token.json. {fix}"
+            ) from None
+        if set(SCOPES) - _scope_set(creds.scopes):
+            raise ToolFailure(
+                AUTH_REQUIRED,
+                f"{ENV_TOKEN_JSON} does not include every permission this server needs. {fix}",
+            )
+        _env_credentials, _env_credentials_source = creds, raw
+
+    creds = _env_credentials
+    if not creds.valid:
+        if not creds.refresh_token:
+            raise ToolFailure(
+                AUTH_REQUIRED, f"The sign-in in {ENV_TOKEN_JSON} cannot be renewed. {fix}"
+            )
+        try:
+            creds.refresh(_refresh_request())
+        except RefreshError as exc:
+            log.warning("Token refresh failed: %s", type(exc).__name__)
+            raise ToolFailure(
+                AUTH_REQUIRED,
+                "Google sign-in has expired or was revoked (in Testing mode sign-ins expire "
+                f"after 7 days). {fix}",
+            ) from None
+        except TransportError as exc:
+            log.warning("Token refresh failed: %s", type(exc).__name__)
+            raise map_auth_refresh_error(exc) from None
+    return creds
+
+
+def reset_env_credentials() -> None:
+    """Forget cached hosted-mode credentials (used by tests)."""
+    global _env_credentials, _env_credentials_source
+    with _credentials_lock:
+        _env_credentials = None
+        _env_credentials_source = None
 
 
 # --- API clients -----------------------------------------------------------------------
@@ -244,6 +331,10 @@ def run_consent_flow() -> Credentials:
 def cli_auth() -> int:
     """``python server.py --auth``: sign in once and save the token."""
     _say("Google Workspace MCP server: sign-in")
+    if using_env_token():
+        _say(f"{ENV_TOKEN_JSON} is set, so the server uses that token, not a file. Unset it")
+        _say("in this terminal to sign in and create credentials/token.json.")
+        return 1
     path = token_path()
     if path.is_file():
         try:
@@ -302,18 +393,24 @@ def cli_check() -> int:
 
     try:
         load_client_config()
-        report(True, f"OAuth client file: {client_secret_path()}")
+        source = (
+            ENV_CLIENT_SECRET_JSON
+            if os.environ.get(ENV_CLIENT_SECRET_JSON, "").strip()
+            else str(client_secret_path())
+        )
+        report(True, f"OAuth client: {source}")
     except ToolFailure as failure:
         report(False, failure.message)
 
-    if not token_path().is_file():
+    token_source = ENV_TOKEN_JSON if using_env_token() else f"Token file: {token_path()}"
+    if not using_env_token() and not token_path().is_file():
         report(False, f"No saved sign-in at {token_path()}. Run: {_AUTH_COMMAND}")
         _say()
         _say("Fix the FAIL items above, then run --check again.")
         return 1
     try:
         creds = get_credentials()
-        report(True, f"Signed in; token is valid. Token file: {token_path()}")
+        report(True, f"Signed in; token is valid. {token_source}")
         report(True, "Scopes: " + ", ".join(sorted(_scope_set(creds.scopes))))
     except ToolFailure as failure:
         report(False, f"[{failure.code}] {failure.message}")

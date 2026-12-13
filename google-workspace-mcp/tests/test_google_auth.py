@@ -265,3 +265,102 @@ def test_cli_check_passes_with_client_and_token(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "Ready for Claude Desktop" in err
     assert "test-access-token" not in err and "test-secret" not in err
+
+
+# --- Hosted mode: GOOGLE_TOKEN_JSON / GOOGLE_CLIENT_SECRET_JSON ---------------------------------
+
+
+def token_json(*, scopes=google_auth.SCOPES, expiry="2099-01-01T00:00:00Z") -> str:
+    return json.dumps(
+        {
+            "token": "env-access-token",
+            "refresh_token": "env-refresh-token",
+            "client_id": "test-client.apps.googleusercontent.com",
+            "client_secret": "test-secret",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "scopes": scopes,
+            "expiry": expiry,
+        }
+    )
+
+
+def test_env_token_is_used_instead_of_file(tmp_path, monkeypatch):
+    write_token(tmp_path)  # a file token exists too; the variable wins
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", token_json())
+    assert google_auth.get_credentials().token == "env-access-token"
+
+
+def test_env_token_refreshes_in_memory_without_writing_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", token_json(expiry="2000-01-01T00:00:00Z"))
+    calls = []
+
+    def fake_refresh(self, request):
+        calls.append(1)
+        self.token = "refreshed"
+        self.expiry = None
+
+    monkeypatch.setattr(Credentials, "refresh", fake_refresh)
+    assert google_auth.get_credentials().token == "refreshed"
+    assert google_auth.get_credentials().token == "refreshed"  # cached, not refreshed again
+    assert calls == [1]
+    assert not (tmp_path / "token.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("value", "fragment"),
+    [
+        ("{broken", "not a valid token.json"),
+        (token_json(scopes=[google_auth.DOCS_SCOPE]), "permission"),
+    ],
+)
+def test_bad_env_token(monkeypatch, value, fragment):
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", value)
+    with pytest.raises(ToolFailure) as info:
+        google_auth.get_credentials()
+    assert info.value.code == AUTH_REQUIRED
+    assert fragment in info.value.message
+    assert "GOOGLE_TOKEN_JSON" in info.value.message
+
+
+def test_env_token_refresh_failure_explains_how_to_update_the_variable(monkeypatch):
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", token_json(expiry="2000-01-01T00:00:00Z"))
+
+    def failing_refresh(self, request):
+        raise RefreshError("invalid_grant")
+
+    monkeypatch.setattr(Credentials, "refresh", failing_refresh)
+    with pytest.raises(ToolFailure) as info:
+        google_auth.get_credentials()
+    assert info.value.code == AUTH_REQUIRED
+    assert "GOOGLE_TOKEN_JSON" in info.value.message
+    assert "env-refresh-token" not in info.value.message
+
+
+def test_changed_env_token_is_reloaded(monkeypatch):
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", token_json())
+    google_auth.get_credentials()
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", token_json().replace("env-access-token", "second"))
+    assert google_auth.get_credentials().token == "second"
+
+
+def test_env_client_secret(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET_JSON", json.dumps(CLIENT))
+    assert google_auth.load_client_config()["installed"]["client_id"].startswith("test-client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET_JSON", "not json")
+    with pytest.raises(ToolFailure) as info:
+        google_auth.load_client_config()
+    assert info.value.code == CLIENT_SECRET_INVALID
+
+
+def test_cli_check_passes_in_hosted_mode(monkeypatch, capsys):
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET_JSON", json.dumps(CLIENT))
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", token_json())
+    assert google_auth.cli_check() == 0
+    err = capsys.readouterr().err
+    assert "GOOGLE_TOKEN_JSON" in err and "env-access-token" not in err
+
+
+def test_cli_auth_refuses_while_env_token_is_set(monkeypatch, capsys):
+    monkeypatch.setenv("GOOGLE_TOKEN_JSON", token_json())
+    assert google_auth.cli_auth() == 1
+    assert "Unset it" in capsys.readouterr().err

@@ -4,8 +4,10 @@ Run modes:
     python server.py           MCP server over stdio (this is what Claude Desktop runs)
     python server.py --auth    one-time Google sign-in in the browser; saves the token
     python server.py --check   verify Python, OAuth client file and token (no Gmail/Docs calls)
+    python server.py --http    MCP over Streamable HTTP with bearer-token auth (Railway; see
+                               http_server.py and Docs/deployment-plan.md)
 
-stdout carries only MCP protocol messages. All logs and terminal messages go to stderr.
+In stdio mode stdout carries only MCP protocol messages. All logs go to stderr.
 """
 
 from __future__ import annotations
@@ -45,14 +47,18 @@ from errors import INTERNAL_ERROR, ToolFailure, mask_email, redact  # noqa: E402
 
 log = logging.getLogger("gws_mcp.server")
 
-mcp = MCPServer(
-    name="google-workspace",
-    instructions=(
-        "Sends plain-text email from the user's Gmail account and appends plain text to an "
-        "existing Google Doc. Both tools act on the user's real account: always show the "
-        "user exactly what will be sent or appended and get an explicit yes before calling "
-        "them. Never invent recipients, document IDs or content."
-    ),
+SERVER_NAME = "google-workspace"
+SERVER_INSTRUCTIONS = (
+    "Sends plain-text email from the user's Gmail account and appends plain text to an "
+    "existing Google Doc. Both tools act on the user's real account: always show the "
+    "user exactly what will be sent or appended and get an explicit yes before calling "
+    "them. Never invent recipients, document IDs or content."
+)
+_WRITE_TOOL = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 
 
@@ -84,15 +90,6 @@ def _run_tool(name: str, action: Callable[[], dict[str, Any]], detail: str) -> d
     return result
 
 
-@mcp.tool(
-    title="Send email (Gmail)",
-    annotations=ToolAnnotations(
-        read_only_hint=False,
-        destructive_hint=False,
-        idempotent_hint=False,
-        open_world_hint=True,
-    ),
-)
 def send_email(
     to: Annotated[str, Field(description="Email address of the primary recipient (one address).")],
     subject: Annotated[str, Field(description="Email subject: one line, not blank.")],
@@ -122,15 +119,6 @@ def send_email(
     )
 
 
-@mcp.tool(
-    title="Append to Google Doc",
-    annotations=ToolAnnotations(
-        read_only_hint=False,
-        destructive_hint=False,
-        idempotent_hint=False,
-        open_world_hint=True,
-    ),
-)
 def append_to_google_doc(
     document_id: Annotated[
         str,
@@ -162,6 +150,18 @@ def append_to_google_doc(
     )
 
 
+def create_server(**kwargs: Any) -> MCPServer:
+    """Build the MCP server with the two tools. kwargs pass through (e.g. HTTP auth)."""
+    server = MCPServer(name=SERVER_NAME, instructions=SERVER_INSTRUCTIONS, **kwargs)
+    server.add_tool(send_email, title="Send email (Gmail)", annotations=_WRITE_TOOL)
+    server.add_tool(append_to_google_doc, title="Append to Google Doc", annotations=_WRITE_TOOL)
+    return server
+
+
+# The stdio server (what Claude Desktop runs locally).
+mcp = create_server()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Google Workspace MCP server (Gmail send + Google Docs append).",
@@ -174,12 +174,21 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--check", action="store_true", help="check setup without calling Gmail or Docs"
     )
+    mode.add_argument(
+        "--http",
+        action="store_true",
+        help="serve MCP over Streamable HTTP with bearer-token auth (Railway)",
+    )
     args = parser.parse_args(argv)
 
     if args.auth:
         return google_auth.cli_auth()
     if args.check:
         return google_auth.cli_check()
+    if args.http:
+        import http_server
+
+        return http_server.main()
 
     log.info("Starting google-workspace MCP server on stdio")
     mcp.run()

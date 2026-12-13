@@ -1,0 +1,17 @@
+# Keep secrets and local files out of the build context and image.
+credentials/
+*.json
+!railway.json
+.env
+.env.*
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+tests/
+Docs/
+.git
+.gitignore
+README.md

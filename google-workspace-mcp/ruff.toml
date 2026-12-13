@@ -8,4 +8,4 @@ extend-exclude = [".venv"]
 select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [lint.isort]
-known-first-party = ["server", "google_auth", "gmail_service", "docs_service", "errors", "conftest"]
+known-first-party = ["server", "http_server", "google_auth", "gmail_service", "docs_service", "errors", "conftest"]

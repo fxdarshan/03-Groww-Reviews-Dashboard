@@ -15,7 +15,13 @@ def isolated_credentials(tmp_path, monkeypatch):
     """Point both credential paths at an empty temp folder for every test."""
     monkeypatch.setenv("GWS_MCP_CLIENT_SECRET", str(tmp_path / "client_secret.json"))
     monkeypatch.setenv("GWS_MCP_TOKEN", str(tmp_path / "token.json"))
-    return tmp_path
+    for name in ("GOOGLE_TOKEN_JSON", "GOOGLE_CLIENT_SECRET_JSON", "MCP_AUTH_TOKEN", "PUBLIC_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    import google_auth
+
+    google_auth.reset_env_credentials()
+    yield tmp_path
+    google_auth.reset_env_credentials()
 
 
 def make_http_error(

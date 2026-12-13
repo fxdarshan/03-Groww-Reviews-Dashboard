@@ -2,7 +2,7 @@
 
 > Related: [architecture.md](architecture.md) (current local design) · [problem-statement.md](problem-statement.md) (v1 brief) · [README](../README.md)
 
-**Status:** Plan, not started · **Last updated:** 2026-12-06
+**Status:** Code done (D1–D2: `--http` mode, auth, env credentials, health check, Dockerfile, `railway.json`, tests). Still to do: D0 (publish consent screen, new token), D3–D6 (Railway service, smoke test, client switch-over). The Docker image has not been built locally yet (Docker is not installed on this PC). · **Last updated:** 2026-12-13
 
 ---
 
@@ -94,15 +94,15 @@ mode.add_argument("--http", action="store_true", help="serve MCP over Streamable
 if args.http:
     mcp.run(
         "streamable-http",
-        host="0.0.0.0",                       # Railway routes to the container's port
+        host="0.0.0.0",  # Railway routes to the container's port
         port=int(os.environ.get("PORT", "8000")),
         streamable_http_path="/mcp",
-        stateless_http=True,                  # no server-side session state to lose on restart
-        json_response=True,                   # plain JSON replies; simpler through proxies
+        stateless_http=True,  # no server-side session state to lose on restart
+        json_response=True,  # plain JSON replies; simpler through proxies
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
-            allowed_hosts=[os.environ["PUBLIC_HOST"]],   # e.g. gws-mcp.up.railway.app
-            allowed_origins=[],                          # no browser origins expected
+            allowed_hosts=[os.environ["PUBLIC_HOST"]],  # e.g. gws-mcp.up.railway.app
+            allowed_origins=[],  # no browser origins expected
         ),
     )
 ```
@@ -116,8 +116,10 @@ if args.http:
 The SDK has a built-in hook for this: `MCPServer(token_verifier=..., auth=AuthSettings(...))`. Implement a tiny verifier:
 
 ```python
-class StaticTokenVerifier:                       # satisfies mcp.server.auth.provider.TokenVerifier
-    def __init__(self, expected: str): self._expected = expected
+class StaticTokenVerifier:  # satisfies mcp.server.auth.provider.TokenVerifier
+    def __init__(self, expected: str):
+        self._expected = expected
+
     async def verify_token(self, token: str) -> AccessToken | None:
         if hmac.compare_digest(token.encode(), self._expected.encode()):
             return AccessToken(token=token, client_id="owner", scopes=["mcp"])
@@ -219,7 +221,7 @@ Check the key names against Railway's current config-as-code docs when implement
 ### 4.2 Create the service
 
 1. Railway dashboard → **New Project → Deploy from GitHub repo** → pick `03-Groww-Reviews-Dashboard`.
-2. Service **Settings → Source → Root Directory**: `google-workspace-mcp`. The repo also holds the Groww pipeline, and this setting makes Railway build only this folder.
+2. Service **Settings → Source → Root Directory**: `google-workspace-mcp`. Also set the **Railway config file** path to `/google-workspace-mcp/railway.json`: Railway reads it from the repo root, not from the root directory. The repo also holds the Groww pipeline, and this setting makes Railway build only this folder.
 3. **Watch Paths** (optional): `google-workspace-mcp/**`, so Groww commits do not redeploy the MCP server.
 4. **Branch**: `main` at first. A `deploy` branch would make deploys deliberate (§15, decision 4).
 5. Railway detects `Dockerfile` and `railway.json`. Confirm the builder shows **Dockerfile**.
@@ -452,9 +454,10 @@ Use a dedicated test recipient and a throwaway Google Doc only.
 | --- | --- |
 | `server.py` | `--http` mode, token verifier, `/healthz`, transport security |
 | `google_auth.py` | `GOOGLE_CLIENT_SECRET_JSON` / `GOOGLE_TOKEN_JSON` support, in-memory refresh |
-| `tests/test_http.py` (new) | Auth, host check, health, env-credential tests |
+| `http_server.py` (new) | Config loading, token verifier, `/healthz`, app and uvicorn start-up (kept out of `server.py` for clarity) |
+| `tests/test_http.py` (new) | Auth, host check, health, config tests (env-credential tests are in `tests/test_google_auth.py`) |
 | `Dockerfile`, `.dockerignore`, `railway.json` (new) | Build and deploy config |
-| `requirements.txt` | No new runtime deps expected (`uvicorn` and `starlette` come with `mcp`); `httpx` for tests if not already present |
+| `requirements.txt` | No new deps: `uvicorn` and `starlette` come with `mcp`, and Starlette's test client works with the installed HTTP client |
 | `README.md`, `Docs/architecture.md` | Remote setup and HTTP-mode design |
 
 ---

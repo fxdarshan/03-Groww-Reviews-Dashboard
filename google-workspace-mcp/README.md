@@ -29,6 +29,7 @@ Claude always shows you the exact email or text and asks for your confirmation b
 8. [Security notes and revoking access](#8-security-notes-and-revoking-access)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Running the tests](#10-running-the-tests)
+11. [Deploy to Railway (remote, optional)](#11-deploy-to-railway-remote-optional)
 
 ---
 
@@ -36,7 +37,8 @@ Claude always shows you the exact email or text and asks for your confirmation b
 
 ```text
 google-workspace-mcp/
-├── server.py              # MCP server, the two tools, and the --auth / --check commands
+├── server.py              # MCP server, the two tools, and the --auth / --check / --http modes
+├── http_server.py         # hosted mode: Streamable HTTP, bearer-token auth, /healthz
 ├── google_auth.py         # OAuth: token load/refresh/save, sign-in flow, API clients
 ├── gmail_service.py       # email checks, MIME message, Gmail users.messages.send
 ├── docs_service.py        # document ID + text checks, Docs documents.get / batchUpdate
@@ -45,11 +47,13 @@ google-workspace-mcp/
 ├── requirements-dev.txt   # + pytest
 ├── pytest.ini, ruff.toml  # test and lint settings
 ├── .gitignore             # keeps credentials, tokens and .venv out of git
+├── Dockerfile, .dockerignore, railway.json   # Railway deployment (section 11)
 ├── credentials/           # put client_secret.json here; token.json is created here
 │   └── .gitkeep
 ├── Docs/
 │   ├── architecture.md
 │   ├── problem-statement.md
+│   ├── deployment-plan.md
 │   └── manual-test-checklist.md
 └── tests/                 # pytest suite (no real Google calls)
 ```
@@ -366,3 +370,94 @@ The automated tests use fake Gmail and Docs clients and temporary credential fol
 Sending real email and editing a real document cannot be tested safely by automation. Follow [Docs/manual-test-checklist.md](Docs/manual-test-checklist.md) with a **dedicated test recipient** and a **disposable Google Doc**.
 
 Optional linting: `pip install ruff`, then `ruff check .` and `ruff format --check .`.
+
+---
+
+## 11. Deploy to Railway (remote, optional)
+
+The same server can run on [Railway](https://railway.com) over HTTPS, so you can use it without your PC running it. Full design, runbooks and checklists: [Docs/deployment-plan.md](Docs/deployment-plan.md).
+
+> **Read first:** a hosted server can send email **as you** from a public URL. It only starts with a strong bearer token (`MCP_AUTH_TOKEN`), and every `/mcp` request without that token is refused. Keep the token secret like a password.
+
+### 11.1 Before you deploy
+
+1. **Publish the Google consent screen** (Google Auth Platform → Audience → **Publish app**). In Testing mode the sign-in expires every 7 days, which would break the server weekly. As a personal app it stays unverified; that is fine for one user.
+2. **Sign in again locally** after publishing: delete `credentials/token.json`, then run `server.py --auth`.
+3. **Make a bearer token:**
+
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+### 11.2 Create the Railway service
+
+1. Railway → **New Project → Deploy from GitHub repo** → choose this repository.
+2. Service **Settings**:
+   - **Root Directory:** `google-workspace-mcp`
+   - **Config-as-code / Railway config file:** `/google-workspace-mcp/railway.json` (Railway reads this path from the repo root, not from the root directory)
+   - Builder should show **Dockerfile**. `railway.json` also sets the health check (`/healthz`), one replica, restart on failure, sleeping off, and a watch pattern so Groww-only commits do not redeploy.
+3. **Variables** (mark the first three as sealed/secret):
+
+| Variable | Value |
+| --- | --- |
+| `MCP_AUTH_TOKEN` | the token from 11.1 step 3 |
+| `GOOGLE_CLIENT_SECRET_JSON` | the whole content of `credentials/client_secret.json` |
+| `GOOGLE_TOKEN_JSON` | the whole content of `credentials/token.json` |
+| `PUBLIC_HOST` | `${{RAILWAY_PUBLIC_DOMAIN}}` |
+
+4. **Settings → Networking → Generate Domain.** Your endpoint is `https://<name>.up.railway.app/mcp`.
+5. Deploy. In the logs you should see `Starting google-workspace MCP server on HTTP port ...`.
+
+Check it from PowerShell (`curl.exe`, not the `curl` alias):
+
+```powershell
+curl.exe https://<name>.up.railway.app/healthz
+```
+
+That should return `{"status":"ok"}`. A `POST` to `/mcp` without the token returns `401`.
+
+### 11.3 Connect Claude to the remote server
+
+**Claude Code:**
+
+```powershell
+claude mcp add --transport http google-workspace https://<name>.up.railway.app/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
+```
+
+**Claude Desktop** (needs [Node.js](https://nodejs.org/) for the `mcp-remote` bridge). In `claude_desktop_config.json`, use this entry instead of the local one, so the tools are not listed twice:
+
+```json
+{
+  "mcpServers": {
+    "google-workspace-remote": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://<name>.up.railway.app/mcp", "--header", "Authorization:${GWS_MCP_AUTH}"],
+      "env": { "GWS_MCP_AUTH": "Bearer <MCP_AUTH_TOKEN>" }
+    }
+  }
+}
+```
+
+Confirmation works the same as locally: Claude previews, you confirm, and you approve each tool call.
+
+### 11.4 Keeping it running
+
+| Situation | What to do |
+| --- | --- |
+| Tools return `AUTH_REQUIRED` | On your PC: delete `credentials/token.json`, run `--auth`, paste the new `token.json` into `GOOGLE_TOKEN_JSON` on Railway |
+| Token leaked or to rotate | New `MCP_AUTH_TOKEN` in Railway, then update every client config |
+| Suspected misuse | Remove the Railway domain (or stop the service), revoke the app at myaccount.google.com/connections, rotate both tokens |
+| Deploy broke something | Railway → Deployments → redeploy the last good one |
+
+### 11.5 Try the hosted mode locally
+
+```powershell
+$env:MCP_AUTH_TOKEN = "<48+ random characters>"; $env:PUBLIC_HOST = "localhost"; $env:PORT = "8765"
+```
+
+```powershell
+.\.venv\Scripts\python.exe server.py --http
+```
+
+Then `curl.exe http://localhost:8765/healthz`. Without `GOOGLE_TOKEN_JSON` it uses `credentials/token.json`, the same as stdio mode.
+
