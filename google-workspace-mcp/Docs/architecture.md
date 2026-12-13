@@ -797,9 +797,9 @@ If this server is later reused for the pulse, those two tools would be a deliber
 
 ---
 
-## 17. Hosted mode (Railway)
+## 17. Hosted mode (Railway or Render)
 
-Added in v1.2. The full plan, runbooks and checklists are in [deployment-plan.md](deployment-plan.md). This section records what the code does.
+Added in v1.2. The full Railway plan, runbooks and checklists are in [deployment-plan.md](deployment-plan.md); the Render steps are in the README, section 12 (same image, Render sets `PORT` and `RENDER_EXTERNAL_HOSTNAME`). This section records what the code does.
 
 ### 17.1 Run modes
 
@@ -813,7 +813,7 @@ Added in v1.2. The full plan, runbooks and checklists are in [deployment-plan.md
 | Bearer auth | `MCPServer(token_verifier=StaticTokenVerifier, auth=AuthSettings(issuer_url=https://<host>, resource_server_url=None))`. The SDK's `RequireAuthMiddleware` returns 401 before any tool runs. The comparison is constant-time (`hmac.compare_digest`). No protected-resource metadata is published, since there is no OAuth authorization server. |
 | Host / Origin check | `TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=[host, host:*], allowed_origins=[])`. A wrong `Host` gets 421; any browser `Origin` gets 403. |
 | `/healthz` | `custom_route`, GET, no auth, no Host check (Railway's checker uses its own hostname), never calls Google. |
-| Fail closed | `load_config()` refuses to start (exit code 2, message on stderr) if `MCP_AUTH_TOKEN` is under 32 characters, if `PUBLIC_HOST` / `RAILWAY_PUBLIC_DOMAIN` is missing, or if `PORT` is not a number. |
+| Fail closed | `load_config()` refuses to start (exit code 2, message on stderr) if `MCP_AUTH_TOKEN` is under 32 characters, if no hostname is found (`PUBLIC_HOST`, else Railway's `RAILWAY_PUBLIC_DOMAIN`, else Render's `RENDER_EXTERNAL_HOSTNAME`), or if `PORT` is not a number. |
 | Logs | uvicorn access log off; `mcp.server.streamable_http` raised to WARNING (stateless mode logs a line per request otherwise). Invalid tokens are logged as a warning, without the token. |
 
 ### 17.3 Credentials from variables (`google_auth.py`)

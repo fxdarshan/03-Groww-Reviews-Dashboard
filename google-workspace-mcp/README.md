@@ -30,6 +30,7 @@ Claude always shows you the exact email or text and asks for your confirmation b
 9. [Troubleshooting](#9-troubleshooting)
 10. [Running the tests](#10-running-the-tests)
 11. [Deploy to Railway (remote, optional)](#11-deploy-to-railway-remote-optional)
+12. [Deploy to Render (remote, optional)](#12-deploy-to-render-remote-optional)
 
 ---
 
@@ -47,7 +48,7 @@ google-workspace-mcp/
 ├── requirements-dev.txt   # + pytest
 ├── pytest.ini, ruff.toml  # test and lint settings
 ├── .gitignore             # keeps credentials, tokens and .venv out of git
-├── Dockerfile, .dockerignore, railway.json   # Railway deployment (section 11)
+├── Dockerfile, .dockerignore, railway.json   # hosted deployment (Railway section 11, Render section 12)
 ├── credentials/           # put client_secret.json here; token.json is created here
 │   └── .gitkeep
 ├── Docs/
@@ -460,4 +461,68 @@ $env:MCP_AUTH_TOKEN = "<48+ random characters>"; $env:PUBLIC_HOST = "localhost";
 ```
 
 Then `curl.exe http://localhost:8765/healthz`. Without `GOOGLE_TOKEN_JSON` it uses `credentials/token.json`, the same as stdio mode.
+
+---
+
+## 12. Deploy to Render (remote, optional)
+
+[Render](https://render.com) runs the same Docker image as Railway; no code differs. Render sets `PORT` and `RENDER_EXTERNAL_HOSTNAME`, and the server uses them automatically.
+
+> Same warning as section 11: the hosted server sends email **as you**, so treat `MCP_AUTH_TOKEN` like a password.
+
+### 12.1 Before you deploy
+
+Do 11.1 first: publish the consent screen, sign in again locally (`--auth`), and generate a bearer token.
+
+### 12.2 Create the web service
+
+1. Open your Render project → **New → Web Service** → connect GitHub and pick a repository:
+   - **Easiest:** the standalone repo `MCP-Server-Groww-Reviews-DashBoard`. The `Dockerfile` is at its top level, so leave **Root Directory** empty.
+   - **Or** the Groww repo `03-Groww-Reviews-Dashboard`: set **Root Directory** to `google-workspace-mcp`.
+2. Settings:
+
+| Field | Value |
+| --- | --- |
+| Language / Runtime | **Docker** (detected from the `Dockerfile`) |
+| Branch | `main` |
+| Region | the one closest to you (for example Singapore) |
+| Dockerfile Path | `./Dockerfile` (relative to the root directory) |
+| Instance type | **Free** works; see 12.4 for its limit |
+
+3. **Environment variables** (Render keeps their values private):
+
+| Key | Value |
+| --- | --- |
+| `MCP_AUTH_TOKEN` | the token from 11.1 step 3 |
+| `GOOGLE_CLIENT_SECRET_JSON` | the whole content of `credentials/client_secret.json` |
+| `GOOGLE_TOKEN_JSON` | the whole content of `credentials/token.json` |
+
+   `PUBLIC_HOST` and `PORT` are not needed on Render.
+4. **Advanced → Health Check Path:** `/healthz`. Leave **Auto-Deploy** on.
+5. **Create Web Service.** The first build takes a few minutes. In the logs you should see `Starting google-workspace MCP server on HTTP port 10000 (hosts: <name>.onrender.com)`.
+
+Check it from PowerShell:
+
+```powershell
+curl.exe https://<name>.onrender.com/healthz
+```
+
+That should return `{"status":"ok"}`. A `POST` to `/mcp` without the token returns `401`.
+
+### 12.3 Connect Claude
+
+Same as 11.3, with the Render URL `https://<name>.onrender.com/mcp`:
+
+```powershell
+claude mcp add --transport http google-workspace https://<name>.onrender.com/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
+```
+
+For Claude Desktop, use the `mcp-remote` entry from 11.3 with this URL.
+
+### 12.4 Free plan notes
+
+- A free service **sleeps after about 15 minutes without requests**. The next request wakes it in about a minute, so the first tool call after a pause can time out. Retry it, or open `/healthz` in a browser first. A paid instance never sleeps.
+  - **Careful with retries:** if a `send_email` call timed out, first check Gmail **Sent**, so the email is not sent twice.
+- Free instances have limited monthly hours. One service used now and then stays well inside them.
+- Maintenance is the same as 11.4: update `GOOGLE_TOKEN_JSON` under **Environment** when tools return `AUTH_REQUIRED`, and rotate `MCP_AUTH_TOKEN` if it leaks. Render redeploys after you save the variables.
 

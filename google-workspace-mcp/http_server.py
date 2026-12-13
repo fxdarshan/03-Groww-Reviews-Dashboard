@@ -1,20 +1,21 @@
 """Hosted mode: the same two tools over Streamable HTTP, protected by a bearer token.
 
-Started by ``python server.py --http`` (the Docker image's command on Railway).
+Started by ``python server.py --http`` (the Docker image's command on Railway or Render).
 
 Environment:
     MCP_AUTH_TOKEN              required; at least 32 characters. Clients send
                                 ``Authorization: Bearer <token>`` on every /mcp request.
-    PUBLIC_HOST                 public hostname(s), comma-separated (e.g. the Railway
-                                domain). Falls back to RAILWAY_PUBLIC_DOMAIN. Requests to
+    PUBLIC_HOST                 public hostname(s), comma-separated. Falls back to
+                                RAILWAY_PUBLIC_DOMAIN, then RENDER_EXTERNAL_HOSTNAME (both
+                                set by the platform). Requests to
                                 /mcp with any other Host header are rejected.
-    PORT                        listening port (Railway sets it); default 8000.
+    PORT                        listening port (Railway and Render set it); default 8000.
     GOOGLE_CLIENT_SECRET_JSON   client_secret.json content (see google_auth.py).
     GOOGLE_TOKEN_JSON           token.json content from ``--auth`` on your PC.
 
 Routes:
     POST /mcp      MCP endpoint (bearer token + Host check; stateless, JSON responses)
-    GET  /healthz  liveness check for Railway; no auth, never calls Google
+    GET  /healthz  liveness check for the host platform; no auth, never calls Google
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ log = logging.getLogger("gws_mcp.http")
 ENV_AUTH_TOKEN = "MCP_AUTH_TOKEN"
 ENV_PUBLIC_HOST = "PUBLIC_HOST"
 ENV_RAILWAY_DOMAIN = "RAILWAY_PUBLIC_DOMAIN"
+ENV_RENDER_HOSTNAME = "RENDER_EXTERNAL_HOSTNAME"
 MIN_TOKEN_LENGTH = 32
 MCP_PATH = "/mcp"
 HEALTH_PATH = "/healthz"
@@ -70,12 +72,19 @@ def load_config(environ: Mapping[str, str] | None = None) -> HttpConfig:
             "(see Docs/deployment-plan.md §4.3)."
         )
 
-    raw_hosts = env.get(ENV_PUBLIC_HOST, "").strip() or env.get(ENV_RAILWAY_DOMAIN, "").strip()
+    raw_hosts = next(
+        (
+            env.get(name, "").strip()
+            for name in (ENV_PUBLIC_HOST, ENV_RAILWAY_DOMAIN, ENV_RENDER_HOSTNAME)
+            if env.get(name, "").strip()
+        ),
+        "",
+    )
     hosts = tuple(h.strip().lower() for h in raw_hosts.split(",") if h.strip())
     if not hosts:
         raise ConfigError(
-            f"{ENV_PUBLIC_HOST} must name the public hostname (for Railway, set it to "
-            "${{RAILWAY_PUBLIC_DOMAIN}} after generating a domain)."
+            f"{ENV_PUBLIC_HOST} must name the public hostname, e.g. "
+            "my-service.onrender.com (Render and Railway normally provide it)."
         )
     if any("/" in h or " " in h for h in hosts):
         raise ConfigError(f"{ENV_PUBLIC_HOST} must be bare hostnames, without https:// or paths.")
@@ -145,7 +154,7 @@ def main(environ: Mapping[str, str] | None = None) -> int:
 
     if not google_auth.using_env_token():
         log.warning(
-            "%s is not set; tools will use the token file, if any. On Railway, set it.",
+            "%s is not set; tools will use the token file, if any. When hosted, set it.",
             google_auth.ENV_TOKEN_JSON,
         )
 
@@ -164,6 +173,6 @@ def main(environ: Mapping[str, str] | None = None) -> int:
         log_config=None,  # keep our stderr logging setup
         access_log=False,  # no per-request lines; nothing sensitive is logged anyway
         proxy_headers=True,
-        forwarded_allow_ips="*",  # Railway's edge terminates TLS in front of us
+        forwarded_allow_ips="*",  # the platform's edge terminates TLS
     )
     return 0

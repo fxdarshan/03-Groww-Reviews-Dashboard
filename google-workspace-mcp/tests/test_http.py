@@ -57,6 +57,20 @@ def test_railway_domain_fallback_and_port():
     assert config.port == 9123
 
 
+def test_render_hostname_fallback():
+    config = http_server.load_config(
+        {"MCP_AUTH_TOKEN": TOKEN, "RENDER_EXTERNAL_HOSTNAME": "gws-mcp.onrender.com"}
+    )
+    assert config.allowed_hosts == ("gws-mcp.onrender.com",)
+
+
+def test_public_host_overrides_platform_hostnames():
+    config = http_server.load_config(
+        {**GOOD, "RENDER_EXTERNAL_HOSTNAME": "x.onrender.com", "RAILWAY_PUBLIC_DOMAIN": "y.app"}
+    )
+    assert config.allowed_hosts == ("testserver",)
+
+
 def test_several_hosts():
     config = http_server.load_config({**GOOD, "PUBLIC_HOST": "a.example, b.example"})
     assert config.allowed_hosts == ("a.example", "b.example")
@@ -93,7 +107,7 @@ def test_health_needs_no_auth(client):
 
 
 def test_health_accepts_any_host(client):
-    # Railway's health checker uses its own hostname.
+    # The platform's health checker may use its own hostname.
     response = client.get("/healthz", headers={"Host": "healthcheck.railway.app"})
     assert response.status_code == 200
 
