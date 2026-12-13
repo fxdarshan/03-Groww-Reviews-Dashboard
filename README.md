@@ -39,8 +39,8 @@ Then create your local config (these copies are git-ignored):
 | `pulse classify [--allow-large] [--no-wait]` | Assign new reviews to themes with Claude | 2 ✅ |
 | `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
 | `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with Claude and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
-| `pulse publish --week 2026-W48 [--dry-run]` | Google Doc and Gmail draft through MCP | 4 |
-| `pulse run --until validate [--dry-run]` | Ingest, classify and compose for one week (publishing joins in Phase 4) | 3 ✅ (publish: 4) |
+| `pulse publish [--week 2026-W48] [--dry-run] [--force-new-draft]` | Create or update the week's Google Doc, then a Gmail draft linking to it, through the MCP servers in `config/mcp.toml`. Draft only. `--dry-run` runs the pre-flight checks without MCP calls | 4 ✅ |
+| `pulse run [--until ingest\|classify\|validate] [--dry-run]` | Ingest, classify, compose and publish one week | 4 ✅ |
 
 Run any of them with `uv run pulse ...`. Global options: `--config-dir` (default `config`) and `-v` for progress logs.
 
@@ -83,6 +83,26 @@ uv run pulse eval classify       # accuracy on tests/eval/classify_labeled.csv
 ```
 
 Each command prints its Claude token usage and an estimated cost.
+
+### Publishing (Phase 4)
+
+`pulse publish` turns `out/<week>/pulse.md` into a Google Doc titled `Groww Review Pulse — <week>` and a Gmail **draft** to `[publish] draft_recipient`, with the full note (plain text and HTML) and the doc link. It only talks to MCP servers; Google sign-in lives inside those servers, never in this repo.
+
+**Mode B (headless, `pulse publish`):**
+
+1. Pick Google Docs and Gmail MCP servers that offer *create document*, *update document* and *create draft* tools (a *search* tool is optional but prevents duplicate docs). Set up their Google auth in their own config, with draft-only Gmail scopes where possible.
+2. Copy `config/mcp.example.toml` to `config/mcp.toml` (git-ignored). Set each server's `stdio` command or `http` URL, and map our operations to the servers' tool names. If a server's argument names differ from the defaults, add `args`; if ids sit somewhere unusual in its reply, add `result` (both are explained in the example file).
+3. Add `[publish] draft_recipient = "you+pulse@example.com"` to `config/settings.toml`.
+4. Check without side effects, then publish:
+
+```
+uv run pulse publish --week 2026-W48 --dry-run   # pre-flight: settings, mapping, PII lint
+uv run pulse publish --week 2026-W48             # doc, then draft; ids go to manifest.json
+```
+
+Re-running updates the same doc and keeps the existing draft (use `--force-new-draft` for a new one). If the Gmail step fails, the doc id is already saved, so a re-run only creates the draft. Publishing refuses a week whose last compose failed, and refuses any mapped tool whose name contains "send".
+
+**Mode A (agent-assisted, for demos):** run `uv run pulse run --until validate`, then ask Claude Code (or Claude Desktop) with its own Google Docs and Gmail connectors to create a doc titled `Groww Review Pulse — <week>` from `out/<week>/pulse.md` **unchanged**, and a Gmail draft (not a sent email) to your alias with the note and the doc link. If the connector can read the doc back, compare it with the file (PUB-15).
 
 ## Development
 

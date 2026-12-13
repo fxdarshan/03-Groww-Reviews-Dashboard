@@ -494,6 +494,8 @@ sequenceDiagram
 - **Pre-flight (G12):** before the first side effect, check the settings (recipient alias, Drive folder if set), the tool mapping against `list_tools`, and the PII lint on both bodies. Any failure stops publishing before anything is created, so a config mistake can't leave a doc with no draft.
 - **Duplicate guard (G13):** if a doc was created but the response was lost, a re-run would create it again. When the server offers a search tool, look up the exact title first. Without one, this risk is accepted.
 - **Send-type tools:** the client refuses to start if the mapping points at any tool whose name contains `send`.
+- **Argument and result mapping:** each `[tools."<op>"]` entry may add `args` (server argument name → a placeholder such as `$title`, `$markdown`, `$html`, `$text`, `$doc_id`, `$to`, `$folder_id`, or a literal) and `result` (where the doc id, URL or draft id sits in the tool's JSON reply). Without them, defaults and common field names are used. Unknown placeholders are a config error.
+- **Built (Phase 4):** `publish/mcp_client.py` (`McpTools`: one `mcp.Client` per server over stdio or streamable HTTP, `list_tools` check, retries on rate limits and 5xx with 1/2/4 s backoff, an auth hint on 401/403-style errors), `publish/docs.py`, `publish/gmail.py` and `publish/pipeline.py` (pre-flight, then doc, then draft). The PII lint covers the note in the doc and in both email parts; the doc link is added by code afterwards, since URLs count as PII in review text. After the doc step the ids go to `manifest.json` and to the `runs` row (`doc_id`, `doc_url`, `draft_id`); after the draft the status becomes `published`. A re-compose keeps the week's ids, so publishing again updates the same doc.
 
 ### 10.2 Run modes
 

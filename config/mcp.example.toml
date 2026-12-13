@@ -11,7 +11,21 @@ transport = "http"
 url = "http://localhost:8765/mcp"
 
 # Map our operations to the real tool names your servers expose.
-# Check them with the server's tool list. Send-type tools are rejected.
+# Check them with the server's tool list: `pulse publish` fails fast if one is missing.
+# Send-type tools (any name containing "send") are rejected: the pipeline only drafts.
+#
+# Optional per tool:
+#   args   = { <server argument> = "<placeholder or literal>" }
+#            placeholders: $title $markdown $html $text $doc_id $doc_url $to $folder_id
+#            ($folder_id is left out when [publish] drive_folder_id isn't set)
+#   result = { doc_id = "<dotted path>", doc_url = "...", draft_id = "..." }
+#            where to find ids in the tool's JSON reply; by default common names are tried
+#            (documentId, id, url, draftId, ...).
+# Defaults when args is omitted:
+#   docs.create        { title = "$title", content = "$markdown", folder_id = "$folder_id" }
+#   docs.update        { document_id = "$doc_id", content = "$markdown" }
+#   docs.search        { query = "$title" }
+#   gmail.create_draft { to = "$to", subject = "$title", body = "$text", html_body = "$html" }
 
 [tools."docs.create"]
 server = "docs"
@@ -29,3 +43,5 @@ tool = "update_document"
 [tools."gmail.create_draft"]
 server = "gmail"
 tool = "create_draft"
+# args = { to = "$to", subject = "$title", body = "$text" }
+# result = { draft_id = "draft.id" }

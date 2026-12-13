@@ -36,11 +36,13 @@ from groww_pulse.analyze.rank import RankError
 from groww_pulse.analyze.reference import check_shares, load_reference
 from groww_pulse.compose.pipeline import ComposeError, ComposeReport, compose_week, parse_week
 from groww_pulse.compose.quotes import QuoteError
-from groww_pulse.config import ConfigError, Settings, load_settings
+from groww_pulse.config import ConfigError, Settings, load_mcp_config, load_settings
 from groww_pulse.ingest.base import IngestError
 from groww_pulse.ingest.pipeline import default_window, make_adapter, run_ingest
 from groww_pulse.llm.client import LLMClient, LLMError, Usage
 from groww_pulse.privacy.audit import Finding, audit_database, audit_fixtures, audit_outputs
+from groww_pulse.publish.mcp_client import PublishError, Target
+from groww_pulse.publish.pipeline import PublishReport, publish_week
 from groww_pulse.store.analysis import active_taxonomy, theme_counts
 from groww_pulse.store.db import DatabaseError, connect, connect_readonly, set_meta
 
@@ -84,15 +86,6 @@ DryRunOption = Annotated[
     bool, typer.Option("--dry-run", help="Do everything except call MCP servers.")
 ]
 DateOption = Annotated[datetime | None, typer.Option(formats=["%Y-%m-%d"])]
-
-
-def _not_implemented(command: str, phase: int) -> None:
-    typer.echo(
-        f"pulse {command}: not implemented yet (planned for Phase {phase}, "
-        "see Docs/implementation-plan.md).",
-        err=True,
-    )
-    raise typer.Exit(code=1)
 
 
 def _version_callback(value: bool) -> None:
@@ -179,6 +172,7 @@ AnalysisErrors = (
     RankError,
     QuoteError,
     ComposeError,
+    PublishError,
 )
 
 
@@ -416,8 +410,14 @@ def _print_compose(report: ComposeReport) -> None:
         typer.echo(f"  - {error}", err=True)
 
 
+def _mcp_targets() -> dict[str, Target] | None:
+    """How to reach each MCP server; None means as config/mcp.toml says (tests override)."""
+    return None
+
+
 @app.command()
 def publish(
+    ctx: typer.Context,
     week: WeekOption = None,
     dry_run: DryRunOption = False,
     force_new_draft: Annotated[
@@ -426,7 +426,44 @@ def publish(
     ] = False,
 ) -> None:
     """Create or update the Google Doc and create the Gmail draft through MCP."""
-    _not_implemented("publish", 4)
+    try:
+        settings = _settings(ctx)
+        target = parse_week(week, _today(settings))
+        mcp = load_mcp_config(ctx.obj["config_dir"] / "mcp.toml")
+        with _database(settings) as conn:
+            report = publish_week(
+                settings,
+                mcp,
+                target.label,
+                conn=conn,
+                dry_run=dry_run,
+                force_new_draft=force_new_draft,
+                targets=_mcp_targets(),
+            )
+    except AnalysisErrors as exc:
+        _fail(str(exc))
+    _print_publish(report)
+
+
+def _print_publish(report: PublishReport) -> None:
+    plan = report.plan
+    if report.dry_run:
+        doc = f"update doc {plan.doc_id}" if plan.doc_id else "create (or find) the doc"
+        draft = f"keep draft {plan.draft_id}" if plan.draft_id else "create a draft"
+        typer.echo(
+            f"Dry run for {plan.week}: pre-flight passed (settings, tool mapping, PII lint). "
+            f"Would {doc} '{plan.title}' and {draft} to the configured alias. "
+            "No MCP calls were made."
+        )
+        return
+    assert report.doc is not None and report.draft is not None
+    typer.echo(f"{plan.week}: doc {report.doc.action}: {report.doc.doc_url}")
+    if report.draft.skipped:
+        typer.echo(f"Gmail draft already exists ({report.draft.draft_id}); not re-created.")
+    else:
+        typer.echo(f"Gmail draft created ({report.draft.draft_id}). Draft only: nothing was sent.")
+    for warning in report.warnings:
+        typer.echo(f"Warning: {warning}", err=True)
 
 
 @app.command()
@@ -436,12 +473,7 @@ def run(
     until: Annotated[Stage | None, typer.Option("--until", help="Stop after this stage.")] = None,
     dry_run: DryRunOption = False,
 ) -> None:
-    """Run the whole pipeline for one week: ingest, classify, compose (publish in Phase 4)."""
-    if until is None and not dry_run:
-        _fail(
-            "Publishing arrives in Phase 4. Use `pulse run --until validate` (or --dry-run) "
-            "to stop after the validated note."
-        )
+    """Run the whole pipeline for one week: ingest, classify, compose, publish."""
     ctx.invoke(ingest, ctx=ctx, since=None, until=None, source=None)
     if until == Stage.ingest:
         return
@@ -455,8 +487,11 @@ def run(
     if until == Stage.classify:
         return
     ctx.invoke(compose, ctx=ctx, week=target.label)
-    if dry_run:
-        typer.echo("Dry run: no MCP calls were made.")
+    if until == Stage.validate:
+        if dry_run:
+            typer.echo("Dry run: no MCP calls were made.")
+        return
+    ctx.invoke(publish, ctx=ctx, week=target.label, dry_run=dry_run, force_new_draft=False)
 
 
 @themes_app.command("discover")

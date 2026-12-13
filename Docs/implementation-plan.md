@@ -14,7 +14,7 @@
 | 1 | Ingest, privacy and store | M1 | 3 days | Done (2026-12-05): 10,761 real reviews over 12 weeks, audit clean |
 | 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on Anthropic credentials and theme approval |
 | 3 | Rank, quotes, compose and validate | M3 | 4 days | Built and tested offline (2026-12-06); the real pulse waits on the Phase 2 real run (Anthropic credentials, theme approval, classify) |
-| 4 | Publish through MCP | M4 | 3 days | Not started |
+| 4 | Publish through MCP | M4 | 3 days | Built and tested offline against stub MCP servers (2026-12-13); the real publish waits on choosing Docs and Gmail MCP servers (Decision 3) and on the first validated real pulse |
 | 5 | Schedule and hardening | M5 | 2 days | Not started |
 | 6 | Later (optional) | — | — | Not planned for v1 |
 
@@ -398,6 +398,16 @@ Tune the `compose` prompt and bump its version if not.
   - no send tool is ever called
 - A missing mapped tool makes publishing fail before any call is made.
 - A search of the repo finds no Google client ids, secrets or tokens.
+
+**Build result (2026-12-13).**
+- **Modules:** `publish/mcp_client.py` (`McpTools`), `publish/docs.py`, `publish/gmail.py`, `publish/pipeline.py`; `pulse publish` and the full `pulse run` in `cli.py`. `config/mcp.toml` bindings gained optional `args` (placeholders such as `$title`, `$markdown`, `$to`) and `result` (paths to ids in the reply), so any server's argument shapes can be mapped without code.
+- **Behaviour:**
+  - Pre-flight before any MCP call: a validated compose for the week, a recipient, a Drive folder when the mapping uses `$folder_id`, and the PII lint on the note in the doc and both email parts.
+  - Then the doc (update by manifest id, else search by exact title when mapped, else create; deleted docs are recreated with a warning), saved to the manifest and `runs` straight away, then the draft (skipped when one exists unless `--force-new-draft`). The status becomes `published`.
+  - Rate limits and 5xx get 3 retries with backoff; auth-style errors get a re-authenticate hint and no retry.
+  - A re-compose keeps the week's doc and draft ids.
+- **Tests:** 28 in `tests/test_publish.py` against in-memory stub MCP servers built with the `mcp` SDK (PUB-01..12, the Gmail-failure re-run, custom mappings, and a scan for Google secrets), plus the CLI and an end-to-end `pulse run --dry-run`. The suite is at 288.
+- **Still to do (exit criteria):** choose the Docs and Gmail MCP servers (Decision 3). The servers must offer create and update document and create draft tools; the separate `google-workspace-mcp` POC only offers send-email and append-to-doc, so it doesn't fit as is. Then do one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
 
 ### Exit criteria (M4)
 

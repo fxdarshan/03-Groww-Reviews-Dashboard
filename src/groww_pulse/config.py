@@ -193,9 +193,37 @@ class McpServer(_Strict):
         return self
 
 
+# Values the publisher can put into a tool's arguments (architecture §10.1). An argument
+# template is either one of these placeholders, verbatim, or a literal string.
+PLACEHOLDERS = (
+    "$title",  # Groww Review Pulse — 2026-W48 (doc title and email subject)
+    "$markdown",  # the validated pulse.md
+    "$html",  # pulse.html, plus the doc link for the email
+    "$text",  # plain-text email body: pulse.md plus the doc link
+    "$doc_id",
+    "$doc_url",
+    "$to",  # [publish] draft_recipient
+    "$folder_id",  # [publish] drive_folder_id; the argument is left out when unset
+)
+
+
 class ToolBinding(_Strict):
     server: str
     tool: str = Field(min_length=1)
+    # Server argument name -> placeholder or literal. Empty: the publisher's defaults.
+    args: dict[str, str] = {}
+    # Our result field (doc_id, doc_url, draft_id) -> dotted path in the tool's JSON result.
+    # Empty: common names are tried (documentId, id, url, draftId, ...).
+    result: dict[str, str] = {}
+
+    @model_validator(mode="after")
+    def _known_placeholders(self) -> ToolBinding:
+        bad = sorted(v for v in self.args.values() if v.startswith("$") and v not in PLACEHOLDERS)
+        if bad:
+            raise ValueError(
+                f"unknown placeholders {', '.join(bad)}; use one of {', '.join(PLACEHOLDERS)}"
+            )
+        return self
 
 
 class McpConfig(_Strict):

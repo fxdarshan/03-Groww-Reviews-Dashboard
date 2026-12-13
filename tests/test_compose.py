@@ -810,3 +810,20 @@ def test_cli_run_until_validate_dry_run(tmp_path, monkeypatch):
     out = tmp_path / "data" / "out" / week.label
     assert (out / "pulse.md").exists() and (out / "manifest.json").exists()
     assert "needs work" not in result.output  # never review text on the console
+    # Full run, dry: compose again, then the publish pre-flight only (no MCP calls).
+    manifest_path = out / "manifest.json"
+    kept = json.loads(manifest_path.read_text(encoding="utf-8"))
+    kept["publish"].update(doc_id="doc-kept", doc_url="https://docs.example/kept", draft_id="d1")
+    manifest_path.write_text(json.dumps(kept), encoding="utf-8")
+    with (config / "settings.toml").open("a", encoding="utf-8") as fh:
+        fh.write('[publish]\ndraft_recipient = "pulse@example.com"\n')
+    (config / "mcp.toml").write_text(
+        (Path(__file__).parents[1] / "config" / "mcp.example.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(cli.app, ["--config-dir", str(config), "run", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "pre-flight passed" in result.output and "No MCP calls were made." in result.output
+    assert "update doc doc-kept" in result.output and "keep draft d1" in result.output
+    publish = json.loads(manifest_path.read_text(encoding="utf-8"))["publish"]
+    assert publish["doc_id"] == "doc-kept" and publish["draft_id"] == "d1"  # PUB-13

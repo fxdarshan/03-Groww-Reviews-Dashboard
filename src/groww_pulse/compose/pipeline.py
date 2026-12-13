@@ -61,7 +61,7 @@ class ComposeReport:
     manifest: dict[str, Any]
 
 
-def _write(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".partial")
     tmp.write_text(text, encoding="utf-8")
@@ -101,21 +101,33 @@ def compose_week(
     out_dir = settings.paths.out_dir / week.label
     manifest = _manifest(run_id, ranking, cset, outcome, llm, settings, created)
 
+    # Keep the week's doc and draft ids across re-composes, so a re-run updates the same
+    # doc and doesn't make a second draft (PUB-13).
+    previous = out_dir / "manifest.json"
+    if previous.exists():
+        try:
+            kept = json.loads(previous.read_text(encoding="utf-8")).get("publish") or {}
+        except ValueError:
+            kept = {}
+        manifest["publish"].update(
+            {k: v for k, v in kept.items() if k in ("doc_id", "doc_url", "draft_id") and v}
+        )
+
     stale = out_dir / "pulse.md"
     if outcome.status == "validated":
         assert outcome.markdown is not None and outcome.html is not None
-        _write(out_dir / "pulse.md", outcome.markdown)
-        _write(out_dir / "pulse.html", outcome.html)
+        write_atomic(out_dir / "pulse.md", outcome.markdown)
+        write_atomic(out_dir / "pulse.html", outcome.html)
         for leftover in ("pulse.failed.md", "draft.json"):
             (out_dir / leftover).unlink(missing_ok=True)
     else:
         for path in (stale, out_dir / "pulse.html"):
             path.unlink(missing_ok=True)
         if outcome.markdown:
-            _write(out_dir / "pulse.failed.md", outcome.markdown)
+            write_atomic(out_dir / "pulse.failed.md", outcome.markdown)
         if outcome.draft is not None:
-            _write(out_dir / "draft.json", outcome.draft.model_dump_json(indent=2))
-    _write(out_dir / "manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
+            write_atomic(out_dir / "draft.json", outcome.draft.model_dump_json(indent=2))
+    write_atomic(out_dir / "manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
 
     with conn:
         conn.execute(
