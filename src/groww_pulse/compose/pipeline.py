@@ -222,6 +222,7 @@ def _manifest(
             "relaxed": cset.relaxed,
         },
         "quote_review_keys": [q.review_key for q in quotes],
+        "action_themes": [a.theme_id for a in (outcome.note.actions if quotes else [])],
         "word_count": outcome.words,
         "attempts": outcome.attempts,
         "errors": outcome.history,

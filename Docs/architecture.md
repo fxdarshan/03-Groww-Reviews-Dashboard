@@ -24,7 +24,7 @@
 - Sending email. The pipeline only creates **drafts**.
 - Scraping behind logins, or any automation that breaks store ToS.
 - Writing our own Google OAuth or REST client. Auth belongs to the MCP server.
-- A live web dashboard. `pulse dashboard` writes a static local page instead (§14).
+- A server-backed dashboard. `pulse dashboard` writes a static local page, and `pulse site` a static interactive page that can be hosted (§14).
 - Replying to reviews or writing anything back to the stores.
 
 ---
@@ -663,6 +663,7 @@ Every command that writes takes an operating-system lock on `data/.lock` (`lock.
 
 **Added after v1 (Phase 6, 2026-12-19):**
 - `analyze/trends.py` and `dashboard.py`: `pulse dashboard` writes a static, self-contained `out/dashboard.html` from a read-only connection. Counts and averages only.
+- `site.py` and `web/site.html`: `pulse site` writes `out/site.html`, one interactive page for the web with the weekly note, filters and the text of detailed reviews. Every text must pass the PII lint, the name check and a stricter web-only rule (titles, common first names, numbers of 7 or more digits); one that fails keeps its stars and theme but loses its text. Review keys and tokens are never in the page. It can't publish: "Draft in Gmail" only opens a compose window in the visitor's own Gmail, and MCP publishing stays in `pulse run`. The hosted copy is a snapshot, so it must be republished after each weekly run.
 - `publish/index.py`: `pulse index` keeps one Google Doc linking to every published week. Its doc id is in the `meta` table (`index_doc_id`), so its link never changes. Updated after each publish when `[publish] index_doc = true`; a failure only warns.
 - `analyze/refresh.py`: `pulse themes refresh` compares a new proposal with the approved taxonomy by review, not by theme name.
 

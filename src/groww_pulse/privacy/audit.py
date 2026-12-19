@@ -24,6 +24,11 @@ _DOC = r"https://docs\.google\.com/document/d/[\w-]+/edit(?:\?usp=[\w-]+)?"
 _OWN_DOC_LINK = {
     "manifest.json": re.compile(rf'"doc_url": "{_DOC}"'),
     "dashboard.html": re.compile(rf'<li><a href="{_DOC}">\d{{4}}-W\d{{2}}</a></li>'),
+    # Fixed addresses in our own page. Doc ids are added in the browser.
+    "site.html": re.compile(
+        r"https://(?:fonts\.googleapis\.com/css\?[^\"]+(?=\")"
+        r"|docs\.google\.com/document/d/(?=')|mail\.google\.com/mail/(?='))"
+    ),
 }
 
 

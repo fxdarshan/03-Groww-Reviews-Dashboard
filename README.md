@@ -40,6 +40,7 @@ Then create your local config (these copies are git-ignored):
 | `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
 | `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with the LLM and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
 | `pulse publish [--week 2026-W48] [--dry-run] [--force-new-draft]` | Create or update the week's Google Doc, then a Gmail draft linking to it, through the MCP servers in `config/mcp.toml`. Draft only. `--dry-run` runs the pre-flight checks without MCP calls | 4 ✅ |
+| `pulse site` | Write `out/site.html`: the interactive dashboard (Weekly pulse and Explore tabs) to put online. Holds anonymous review text, so never commit it | 6 ✅ |
 | `pulse dashboard` | Write `out/dashboard.html`: weekly volume, ratings, themes and app versions | 6 ✅ |
 | `pulse index [--dry-run]` | Create or update one Google Doc linking to every published pulse | 6 ✅ |
 | `pulse themes refresh` | Propose themes again and compare them with the approved ones; changes nothing | 6 ✅ |

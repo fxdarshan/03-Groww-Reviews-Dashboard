@@ -66,6 +66,7 @@ from groww_pulse.publish.index import update_index
 from groww_pulse.publish.mcp_client import PublishError, Target
 from groww_pulse.publish.pipeline import PublishReport, check_config, publish_week
 from groww_pulse.runlog import Session, duration
+from groww_pulse.site import SiteError, render_site, site_data
 from groww_pulse.store.analysis import active_taxonomy, theme_counts
 from groww_pulse.store.db import DatabaseError, connect, connect_readonly, set_meta
 
@@ -660,6 +661,28 @@ def dashboard(ctx: typer.Context) -> None:
     except (*AnalysisErrors, OSError, sqlite3.Error) as exc:
         _fail(str(exc))
     typer.echo(f"Wrote {path}. Open it in a browser.")
+
+
+@app.command()
+def site(ctx: typer.Context) -> None:
+    """Write out/site.html: the interactive dashboard, as one file to put online."""
+    try:
+        path = _write_site(_settings(ctx))
+    except (*AnalysisErrors, SiteError, OSError, sqlite3.Error) as exc:
+        _fail(str(exc))
+    typer.echo(f"Wrote {path}. It holds review text: publish it, but don't commit it.")
+
+
+def _write_site(settings: Settings) -> Path:
+    if not settings.paths.db_path.exists():
+        raise TrendError("No database yet. Run `pulse ingest` first.")
+    today = _today(settings)
+    with closing(connect_readonly(settings.paths.db_path)) as conn:
+        page = render_site(site_data(conn, active_taxonomy(conn), settings, today))
+    path = settings.paths.out_dir / "site.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, page)
+    return path
 
 
 def _write_dashboard(settings: Settings) -> Path:
