@@ -826,6 +826,8 @@ Added in v1.2. The full Railway plan, runbooks and checklists are in [deployment
 
 - `Dockerfile`: `python:3.12-slim`, installs `requirements.txt`, copies only the six `.py` modules, runs as non-root uid 10001, `CMD python server.py --http`.
 - `.dockerignore` excludes `credentials/`, every `*.json` except `railway.json`, `.venv`, tests and docs.
+- `render.yaml`: Render Blueprint (Docker runtime, `/healthz`, one instance, the three secrets as `sync: false`). Render is the live host since 2026-12-19.
+- Start-up log names the deployed commit (`RENDER_GIT_COMMIT`, else `RAILWAY_GIT_COMMIT_SHA`).
 - `railway.json`: Dockerfile builder, `/healthz` health check, restart `ON_FAILURE` (5 retries), 1 replica, sleeping off, watch pattern `/google-workspace-mcp/**`.
 
 ### 17.5 Tests

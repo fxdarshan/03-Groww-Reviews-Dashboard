@@ -1,4 +1,4 @@
-"""Hosted mode: the same two tools over Streamable HTTP, protected by a bearer token.
+"""Hosted mode: the same tools over Streamable HTTP, protected by a bearer token.
 
 Started by ``python server.py --http`` (the Docker image's command on Railway or Render).
 
@@ -47,6 +47,20 @@ ENV_RENDER_HOSTNAME = "RENDER_EXTERNAL_HOSTNAME"
 MIN_TOKEN_LENGTH = 32
 MCP_PATH = "/mcp"
 HEALTH_PATH = "/healthz"
+
+
+# Set by the host platform at build/run time; logged so you can tell which commit is live.
+COMMIT_VARIABLES = ("RENDER_GIT_COMMIT", "RAILWAY_GIT_COMMIT_SHA")
+
+
+def deployed_commit(environ: Mapping[str, str] | None = None) -> str:
+    """Short commit hash of the running deploy, or "unknown" when run locally."""
+    env = os.environ if environ is None else environ
+    for name in COMMIT_VARIABLES:
+        value = env.get(name, "").strip()
+        if value:
+            return value[:7]
+    return "unknown"
 
 
 class ConfigError(Exception):
@@ -162,9 +176,10 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     logging.getLogger("mcp.server.streamable_http").setLevel(logging.WARNING)
     app = build_app(config)
     log.info(
-        "Starting google-workspace MCP server on HTTP port %d (hosts: %s)",
+        "Starting google-workspace MCP server on HTTP port %d (hosts: %s, commit: %s)",
         config.port,
         ", ".join(config.allowed_hosts),
+        deployed_commit(environ),
     )
     uvicorn.run(
         app,

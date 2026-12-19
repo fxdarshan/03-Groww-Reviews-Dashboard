@@ -48,7 +48,8 @@ google-workspace-mcp/
 ├── requirements-dev.txt   # + pytest
 ├── pytest.ini, ruff.toml  # test and lint settings
 ├── .gitignore             # keeps credentials, tokens and .venv out of git
-├── Dockerfile, .dockerignore, railway.json   # hosted deployment (Railway section 11, Render section 12)
+├── Dockerfile, .dockerignore   # container for hosted mode
+├── render.yaml, railway.json   # Render Blueprint (section 12) and Railway config (section 11)
 ├── credentials/           # put client_secret.json here; token.json is created here
 │   └── .gitkeep
 ├── Docs/
@@ -487,7 +488,7 @@ Do 11.1 first: publish the consent screen, sign in again locally (`--auth`), and
 | Dockerfile Path | `./Dockerfile` (relative to the root directory) |
 | Instance type | **Free** works; see 12.4 for its limit |
 
-3. **Environment variables** (Render keeps their values private):
+3. **Environment variables** (Render keeps their values private). Paste the **whole content** of each file (open it in Notepad, Ctrl+A, Ctrl+C). Don't use Render's **Generate** button: it fills in random values the server can't use.
 
 | Key | Value |
 | --- | --- |
@@ -497,7 +498,9 @@ Do 11.1 first: publish the consent screen, sign in again locally (`--auth`), and
 
    `PUBLIC_HOST` and `PORT` are not needed on Render.
 4. **Advanced → Health Check Path:** `/healthz`. Leave **Auto-Deploy** on.
-5. **Create Web Service.** The first build takes a few minutes. In the logs you should see `Starting google-workspace MCP server on HTTP port 10000 (hosts: <name>.onrender.com)`.
+
+   **Alternative:** instead of steps 1–4, use **New → Blueprint** with the same repo. Render reads [`render.yaml`](render.yaml) (Docker, `/healthz`, one instance) and asks you for the three secret values.
+5. **Create Web Service.** The first build takes a few minutes. In the logs you should see `Starting google-workspace MCP server on HTTP port 10000 (hosts: <name>.onrender.com, commit: <sha>)`.
 
 Check it from PowerShell:
 

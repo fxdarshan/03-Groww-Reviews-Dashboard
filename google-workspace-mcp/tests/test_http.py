@@ -169,3 +169,38 @@ def test_tool_error_over_http_is_clear(client):
 
 def test_no_mcp_on_other_paths(client):
     assert client.post("/", headers=authed(), json=rpc("tools/list")).status_code == 404
+
+
+# --- Deploy metadata ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({"RENDER_GIT_COMMIT": "057771e1234abcd"}, "057771e"),
+        ({"RAILWAY_GIT_COMMIT_SHA": "abcdef0123456"}, "abcdef0"),
+        ({}, "unknown"),
+    ],
+)
+def test_deployed_commit(env, expected):
+    assert http_server.deployed_commit(env) == expected
+
+
+def test_startup_log_names_the_commit(monkeypatch, caplog):
+    monkeypatch.setattr(http_server.uvicorn, "run", lambda app, **kwargs: None)
+    with caplog.at_level("INFO", logger="gws_mcp.http"):
+        http_server.main({**GOOD, "RENDER_GIT_COMMIT": "1234567890"})
+    assert "commit: 1234567" in caplog.text
+    assert TOKEN not in caplog.text
+
+
+def test_render_blueprint_matches_the_server():
+    import pathlib
+
+    text = (pathlib.Path(http_server.__file__).parent / "render.yaml").read_text(encoding="utf-8")
+    assert "healthCheckPath: /healthz" in text
+    assert "runtime: docker" in text
+    for secret in ("MCP_AUTH_TOKEN", "GOOGLE_CLIENT_SECRET_JSON", "GOOGLE_TOKEN_JSON"):
+        block = text.split(f"key: {secret}", 1)[1].split("- key:", 1)[0]
+        assert "sync: false" in block, secret
+        assert "value:" not in block, secret

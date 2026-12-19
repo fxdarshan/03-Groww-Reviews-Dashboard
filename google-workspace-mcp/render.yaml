@@ -1,0 +1,33 @@
+# Render Blueprint for the Google Workspace MCP server (hosted --http mode).
+# See Docs/deployment-plan.md §4R and README section 12.
+#
+# Render reads this file from the root of the repository it deploys, which is the
+# standalone repo fxdarshan/MCP-Server-Groww-Reviews-DashBoard (this folder's mirror).
+# It is used only when you create the service with New > Blueprint; a service created
+# by hand (New > Web Service) ignores it.
+#
+# The three secrets use sync: false, so Render asks for their values when the
+# Blueprint is applied and never reads them from this file.
+
+services:
+  - type: web
+    name: mcp-server-groww-reviews-dashboard
+    runtime: docker
+    plan: free # sleeps after ~15 min idle; "starter" or above stays awake (plan §4R.4)
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: true
+    numInstances: 1 # one instance only (plan §7.4)
+    envVars:
+      - key: MCP_AUTH_TOKEN
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET_JSON
+        sync: false
+      - key: GOOGLE_TOKEN_JSON
+        sync: false
+      - key: GWS_MCP_LOG_LEVEL
+        value: INFO
+      # PORT and RENDER_EXTERNAL_HOSTNAME are set by Render; the server uses them.
