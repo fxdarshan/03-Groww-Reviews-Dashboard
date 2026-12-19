@@ -147,7 +147,7 @@ def test_full_run_publishes_and_prints_one_summary_line(project):
     summary = [x for x in result.output.splitlines() if x.startswith("Run summary:")]
     assert len(summary) == 1 and result.output.rstrip().endswith(summary[0])
     assert f"{project.week.label} published in" in summary[0]
-    for part in ("ingest ", "classify ", "compose ", "publish ", "31 reviews", "Claude $"):
+    for part in ("ingest ", "classify ", "compose ", "publish ", "31 reviews", "LLM "):
         assert part in summary[0]
     assert "doc created, draft created" in summary[0]
 

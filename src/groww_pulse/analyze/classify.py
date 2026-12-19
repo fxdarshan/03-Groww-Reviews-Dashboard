@@ -1,9 +1,11 @@
 """Assign analysis-corpus reviews to the approved themes (architecture §8.2).
 
 Only reviews with no assignment for the active `taxonomy_ver` are sent, so re-running
-costs nothing once everything is classified. Small runs use synchronous calls; larger
-ones go through the Message Batches API, saved to the `jobs` table before waiting so
-a crashed run resumes instead of paying twice (CLS-09).
+costs nothing once everything is classified. Newest reviews go first, and each request is
+saved as it finishes, so a run stopped by a daily limit continues where it left off.
+Small runs, and all Groq runs, use synchronous calls. Larger Claude runs go through the
+Message Batches API, saved to the `jobs` table before waiting so a crashed run resumes
+instead of paying twice (CLS-09).
 
 Reviews are sent with short per-request ids (r1, r2, ...) in place of the 64-character
 review keys, and code maps them back. Guards on every reply:
@@ -16,8 +18,7 @@ review keys, and code maps them back. Guards on every reply:
   reviews are isolated; a single review that still fails is stored as unassigned
   (CLS-05, CLS-06)
 
-An unassigned row from a failure has no sentiment or confidence, which tells it apart
-from a review the model judged to fit no theme.
+Replies hold only an id and a theme: every extra field costs tokens on every review.
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal
 
 from pydantic import BaseModel
 
@@ -39,6 +39,7 @@ from groww_pulse.ingest.pipeline import default_window
 from groww_pulse.llm.client import (
     BatchItem,
     InvalidReply,
+    LimitReached,
     LLMClient,
     Refused,
     Truncated,
@@ -75,8 +76,6 @@ class ClassifyError(Exception):
 class ReviewResult(BaseModel):
     id: str
     theme_id: str | None
-    sentiment: Literal["negative", "neutral", "positive"]
-    confidence: float
 
 
 class ClassifyResult(BaseModel):
@@ -137,9 +136,7 @@ def interpret(
         if theme is not None and theme not in theme_ids:
             tally.bad_theme += 1
             theme = None
-        out[key] = r.model_copy(
-            update={"theme_id": theme, "confidence": min(max(r.confidence, 0.0), 1.0)}
-        )
+        out[key] = r.model_copy(update={"theme_id": theme})
     return out
 
 
@@ -210,6 +207,8 @@ class ClassifyStats:
     resumed_jobs: int = 0
     batch_ids: list[str] = field(default_factory=list)
     still_running: bool = False
+    limit_reached: str | None = None  # the provider's message; `left` reviews remain
+    left: int = 0
     tally: Tally = field(default_factory=Tally)
     classified: int = 0  # corpus reviews with an assignment after the run
     assigned: int = 0  # ... of which have a theme
@@ -249,8 +248,6 @@ class _Run:
                 review_key=key,
                 taxonomy_ver=self.taxonomy.version,
                 theme_id=r.theme_id if r else None,
-                sentiment=r.sentiment if r else None,
-                confidence=r.confidence if r else None,
                 model=self.llm.model,
                 prompt_ver=self.prompt.version,
             )
@@ -269,6 +266,21 @@ class _Run:
             theme_ids=self.taxonomy.ids,
             tally=self.stats.tally,
         )
+
+    def classify_and_save(self, items: list[Item]) -> None:
+        """One request at a time, saving each, so a failure loses at most one request."""
+        done = 0
+        for chunk in chunked(items, self.settings.llm.classify_batch_size):
+            try:
+                outcomes = self.classify_sync(chunk)
+            except LimitReached as exc:
+                self.stats.limit_reached = str(exc)
+                self.stats.left = len(items) - done
+                return
+            with self.conn:
+                self.store(outcomes)
+            done += len(chunk)
+            log.info("classified %d of %d", done, len(items))
 
     def submit(self, pending: list[Item]) -> Job:
         version = self.taxonomy.version
@@ -330,18 +342,21 @@ def classify(
     today: date,
     allow_large: bool = False,
     wait: bool = True,
+    window: tuple[date, date] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> ClassifyStats:
+    """`window` limits which review dates are classified; the default is the whole corpus."""
     taxonomy = active_taxonomy(conn)
     if taxonomy is None:
         raise ClassifyError(
             "No approved taxonomy yet. Run `pulse themes discover`, review "
             "config/themes.proposed.yaml, then run `pulse themes approve`."
         )
-    since, until = default_window(today, settings.window.corpus_weeks)
+    since, until = window or default_window(today, settings.window.corpus_weeks)
     corpus = load_corpus(conn, since, until, settings.analysis)
-    items = {r.review_key: Item(r.review_key, r.rating, r.text) for r in corpus}
+    newest_first = sorted(corpus, key=lambda r: r.review_date, reverse=True)
+    items = {r.review_key: Item(r.review_key, r.rating, r.text) for r in newest_first}
     stats = ClassifyStats(taxonomy.version, corpus=len(items))
     run = _Run(
         conn,
@@ -359,9 +374,10 @@ def classify(
     jobs = open_jobs(conn, JOB_KIND)
     with conn:
         for job in jobs:
-            if job.taxonomy_ver != taxonomy.version:  # THM-07: results for an old taxonomy
+            # THM-07: results for an old taxonomy, or from a provider no longer in use
+            if job.taxonomy_ver != taxonomy.version or not llm.supports_batches:
                 set_job_status(conn, job.job_id, "failed")
-    jobs = [job for job in jobs if job.taxonomy_ver == taxonomy.version]
+    jobs = [j for j in jobs if j.taxonomy_ver == taxonomy.version and llm.supports_batches]
     in_flight = {key for job in jobs for keys in job.request_map.values() for key in keys}
     done = assigned_keys(conn, taxonomy.version)
     stats.already = len(done & items.keys())
@@ -380,10 +396,8 @@ def classify(
         run.collect(job)
 
     if pending:
-        if len(pending) < settings.llm.sync_threshold:
-            outcomes = run.classify_sync(pending)
-            with conn:
-                run.store(outcomes)
+        if not llm.supports_batches or len(pending) < settings.llm.sync_threshold:
+            run.classify_and_save(pending)
         else:
             run.collect(run.submit(pending))
 

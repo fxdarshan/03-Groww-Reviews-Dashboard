@@ -73,7 +73,7 @@
 | PII-15 | `PULSE_SALT` changes between runs | Every key would change, duplicating rows. Store a salt fingerprint in DB metadata and refuse to run on a mismatch. **[gap]** | `db.py` | 1 |
 | PII-16 | An exception or validation error echoes the input row (Pydantic errors include input values) | Catch it, then log only the row number and field name, never the value | `file_import.py`, logging | 1 |
 | PII-17 | A real export is accidentally placed in `tests/fixtures/` | Fixtures must start with a `# SYNTHETIC` header. `pulse audit` and CI fail on any fixture without it. | `pulse audit`, CI | 0, 1 |
-| PII-18 | Review text sent to the Claude API | Only **scrubbed** text, from the database, is ever sent. Raw rows never reach the LLM client. | `llm/client.py` | 2 |
+| PII-18 | Review text sent to the LLM API | Only **scrubbed** text, from the database, is ever sent. Raw rows never reach the LLM client. | `llm/client.py` | 2 |
 | PII-19 | The model writes a name or identifier into a summary or action | The output PII lint catches pattern matches. The name heuristic from PII-05 also runs on model-written text. | `validate.py` | 3 |
 
 ---

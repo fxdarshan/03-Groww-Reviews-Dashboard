@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $log = Join-Path $logs ("weekly-{0:yyyy-MM-dd}.log" -f (Get-Date))
 $env:PYTHONUTF8 = '1'
 
-$tryLater = 3   # another command is running, or Claude is still processing a batch
+$tryLater = 3   # another command is running, or a token limit was reached
 $attempts = 3
 for ($i = 1; $i -le $attempts; $i++) {
     "=== {0:yyyy-MM-dd HH:mm:ss} pulse run, attempt {1}" -f (Get-Date), $i |

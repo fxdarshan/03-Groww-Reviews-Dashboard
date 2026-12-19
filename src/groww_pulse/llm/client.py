@@ -1,6 +1,7 @@
 """Anthropic client wrapper: effort per stage, refusals, retries, usage (architecture §8.7).
 
-Every Claude call in the pipeline goes through `LLMClient`:
+Used when `[llm] provider = "anthropic"`; `groq_client.py` has the same interface for Groq.
+Every Claude call goes through `LLMClient`:
 
 - Structured output: each call sends `output_config.format` built from a Pydantic model
   (via `anthropic.transform_schema`), and the reply is validated with that model.
@@ -43,7 +44,11 @@ CREDENTIALS_HINT = (
 
 
 class LLMError(Exception):
-    """A Claude call failed in a way that should stop the run. Never carries review text."""
+    """An LLM call failed in a way that should stop the run. Never carries review text."""
+
+
+class LimitReached(LLMError):
+    """The provider's daily limit is used up. Finished work is saved; continue later."""
 
 
 class Refused(LLMError):
@@ -67,17 +72,25 @@ class Usage:
     cache_write_tokens: int = 0
     cost_usd: float = 0.0
     priced: bool = True
+    free: bool = False  # on a provider's free plan: no cost to work out
 
     def add(self, model: str, usage: Any, *, batch: bool = False) -> None:
         inp = getattr(usage, "input_tokens", 0) or 0
         out = getattr(usage, "output_tokens", 0) or 0
         read = getattr(usage, "cache_read_input_tokens", 0) or 0
         write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+        self.add_tokens(model, inp=inp, out=out, read=read, write=write, batch=batch)
+
+    def add_tokens(
+        self, model: str, *, inp: int, out: int, read: int = 0, write: int = 0, batch: bool = False
+    ) -> None:
         self.requests += 1
         self.input_tokens += inp
         self.output_tokens += out
         self.cache_read_tokens += read
         self.cache_write_tokens += write
+        if self.free:
+            return
         prices = PRICES.get(model)
         if prices is None:
             self.priced = False
@@ -87,11 +100,13 @@ class Usage:
         self.cost_usd += cost * (BATCH_DISCOUNT if batch else 1.0)
 
     def summary(self) -> str:
-        cost = f"${self.cost_usd:.2f}" if self.priced else "cost unknown for this model"
+        cost = f"about ${self.cost_usd:.2f}" if self.priced else "cost unknown for this model"
+        if self.free:
+            cost = "no cost on the free plan"
         return (
             f"{self.requests} request(s), {self.input_tokens:,} input + "
             f"{self.cache_read_tokens:,} cached + {self.output_tokens:,} output tokens, "
-            f"about {cost}"
+            f"{cost}"
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -124,9 +139,20 @@ class BatchOutcome:
     value: BaseModel | None = None
 
 
+def schema_of(schema: type[BaseModel]) -> dict[str, Any]:
+    """A strict JSON schema: no extra properties, every field required."""
+    return anthropic.transform_schema(schema.model_json_schema())
+
+
 def json_format(schema: type[BaseModel]) -> dict[str, Any]:
     """The `output_config.format` value that asks for replies matching `schema`."""
-    return {"type": "json_schema", "schema": anthropic.transform_schema(schema.model_json_schema())}
+    return {"type": "json_schema", "schema": schema_of(schema)}
+
+
+def reply_error(exc: ValidationError) -> InvalidReply:
+    """Field names only: pydantic errors would echo values."""
+    fields = sorted({".".join(str(p) for p in e["loc"]) for e in exc.errors()})[:5]
+    return InvalidReply(f"the reply didn't match the schema ({', '.join(fields)})")
 
 
 def _system(text: str) -> list[dict[str, Any]]:
@@ -146,6 +172,7 @@ class LLMClient:
     model: str
     client: Any = None
     usage: Usage = field(default_factory=Usage)
+    supports_batches = True
 
     def __post_init__(self) -> None:
         if self.client is None:
@@ -237,9 +264,7 @@ class LLMClient:
         try:
             return schema.model_validate_json(_text_of(message))
         except ValidationError as exc:
-            # Field names only: pydantic errors would echo values.
-            fields = sorted({".".join(str(p) for p in e["loc"]) for e in exc.errors()})[:5]
-            raise InvalidReply(f"the reply didn't match the schema ({', '.join(fields)})") from None
+            raise reply_error(exc) from None
 
     def _guard(self, fn: Callable[[], T]) -> T:
         try:

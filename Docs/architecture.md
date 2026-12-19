@@ -58,7 +58,7 @@ flowchart LR
     D -->|doc URL| G
     V -->|fail| X[Stop run,<br/>nothing published]
 
-    LLM[[Claude API<br/>claude-opus-5-5]] -.-> T
+    LLM[[Groq free plan<br/>openai/gpt-oss-120b]] -.-> T
     LLM -.-> C
     LLM -.-> N
 ```
@@ -413,6 +413,17 @@ If a check fails, the validator gives the specific error back to the model for u
 
 ### 8.7 LLM client conventions
 
+**Provider (changed 2026-12-19): Groq by default**, model `openai/gpt-oss-120b` on the free plan (`llm/groq_client.py`), because the project must not cost anything. Claude stays available with `[llm] provider = "anthropic"` (`llm/client.py`, paid). Both clients have the same interface. Where §8.1–§8.5 name Claude settings, they apply to the Claude client; Groq differs like this:
+
+- **Token budget:** `DailyBudget` refuses a request before it is sent if it could pass `daily_token_budget` (default 100,000 a UTC day; the setting can't go above the free plan's 200,000). The count persists in `data/llm_usage.json`; an unreadable file blocks calls for the day.
+- **Fewer tokens:** replies hold only `id` and `theme_id` (`classify-v2`); 40 reviews share one system prompt; compact JSON; 5 quote candidates per theme instead of 8; effort is at most `medium`; reasoning isn't returned; `pulse run` classifies only the reporting week and the 4 before it.
+- **Pacing:** at most 10 requests a minute, and it waits for the per-minute tokens shown in the `x-ratelimit-*` headers. A `retry-after` over 2 minutes counts as a daily limit.
+- **Limit reached:** exit code 3. Each classification request is saved as it finishes, newest reviews first, so the next run continues.
+- **Not available:** batches, server-side refusal fallback, and `pulse themes discover` (its 400-review sample is bigger than a minute's tokens). Approve `config/themes.reference.yaml` instead.
+- **Privacy:** Groq receives the same scrubbed, public review text Claude would; never names or review ids.
+
+For the Claude client:
+
 - One client wrapper (`llm/client.py`) for every call, using the official `anthropic` SDK.
 - Model `claude-opus-5-5`. Effort is set explicitly for each stage, because this model defaults to `medium`.
 - Check `stop_reason` before reading content. Enable server-side fallbacks for refusals (`fallbacks: "default"` with beta `server-side-fallback-2026-07-01`).
@@ -543,13 +554,13 @@ The pipeline runs on this machine, next to its database. Only the Google Workspa
 
 ### What `pulse run` does, in order
 
-1. Checks everything that could fail later, before fetching or paying for anything: publish settings, MCP mapping, bearer token, approved taxonomy, Claude credentials.
+1. Checks everything that could fail later, before fetching or paying for anything: publish settings, MCP mapping, bearer token, approved taxonomy, LLM credentials.
 2. Looks at the week's note. Already published: stops, nothing to do. Already validated (a person checked it, or publishing failed last time): publishes that note unchanged. `--recompose` writes a new one instead.
 3. Ingest, then refuses to go on if the week isn't fully stored. Warns if a stored review is dated in the future (RNK-09).
-4. Classify. If a Message Batch is still processing, stops with exit code 3 instead of composing from partial data.
+4. Classify. If a limit is reached or a batch is still processing, stops with exit code 3 instead of composing from partial data.
 5. Compose and validate, then publish.
 
-It ends with one `Run summary:` line: outcome, time per stage, review counts, words, Claude cost, doc and draft actions. Exit codes: 0 done, 1 failed, 3 try again later (lock held, or batch still processing).
+It ends with one `Run summary:` line: outcome, time per stage, review counts, words, tokens and cost, doc and draft actions. Exit codes: 0 done, 1 failed, 3 try again later (lock held, token limit reached, or batch still processing).
 
 ### Run log
 
@@ -599,7 +610,8 @@ Every command that writes takes an operating-system lock on `data/.lock` (`lock.
 ## 12. Security and configuration
 
 - **Secrets:**
-  - Anthropic credentials come from `ANTHROPIC_API_KEY` or an `ant auth login` profile.
+  - The Groq key comes from `GROQ_API_KEY` in `.env`.
+  - Anthropic credentials, when that provider is chosen, come from `ANTHROPIC_API_KEY` or an `ant auth login` profile.
   - The dedup salt comes from `.env`.
   - Google credentials stay inside the MCP servers' own config, outside this repo.
 - **Git-ignored:** `.env`, `data/`, `out/`, `graft/`.

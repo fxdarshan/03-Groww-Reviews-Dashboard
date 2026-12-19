@@ -12,8 +12,8 @@
 | --- | --- | --- | --- | --- |
 | 0 | Project setup | — | 1 day | Done |
 | 1 | Ingest, privacy and store | M1 | 3 days | Done (2026-12-05): 10,761 real reviews over 12 weeks, audit clean |
-| 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on Anthropic credentials and theme approval |
-| 3 | Rank, quotes, compose and validate | M3 | 4 days | Built and tested offline (2026-12-06); the real pulse waits on the Phase 2 real run (Anthropic credentials, theme approval, classify) |
+| 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on a Groq key and theme approval |
+| 3 | Rank, quotes, compose and validate | M3 | 4 days | Built and tested offline (2026-12-06); the real pulse waits on the Phase 2 real run (Groq key, theme approval, classify) |
 | 4 | Publish through MCP | M4 | 3 days | Built and tested offline against stub MCP servers (2026-12-13); the Render MCP server is live (2026-12-19); the real publish waits on the first validated real pulse |
 | 5 | Schedule and hardening | M5 | 2 days | Built and tested offline (2026-12-19); needs the first real publish, then the schedule switched on and two Monday runs |
 | 6 | Later (optional) | — | — | Not planned for v1 |
@@ -44,6 +44,7 @@ These come from architecture §15. Each one has a phase that can't start, or can
 | 3 | Which Google Docs and Gmail MCP servers, Mode A or B | Phase 4 | **Settled 2026-12-19:** this repo's `google-workspace-mcp` (v2) hosted on Render, Mode B (`pulse publish`); Mode A stays available for demos |
 | 4 | One doc per week or one living doc | Phase 4 | One doc per week |
 | 5 | Draft recipient alias | Phase 4 | Personal alias in `settings.toml`, not committed if personal |
+| 8 | LLM provider | First real run | **Settled 2026-12-19:** Groq `openai/gpt-oss-120b` on the free plan, capped at 100,000 tokens a day; Claude stays as an option |
 | 7 | When to add App Store reviews | After Phase 5 | Deferred |
 
 Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only its exit criteria need real data.
@@ -408,7 +409,7 @@ Tune the `compose` prompt and bump its version if not.
   - A re-compose keeps the week's doc and draft ids.
 - **Tests:** 28 in `tests/test_publish.py` against in-memory stub MCP servers built with the `mcp` SDK (PUB-01..12, the Gmail-failure re-run, custom mappings, and a scan for Google secrets), plus the CLI and an end-to-end `pulse run --dry-run`. The suite is at 288.
 - **Server chosen (2026-12-19, Decision 3):** this repo's `google-workspace-mcp/`, upgraded to v2 with `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and `create_gmail_draft` (Markdown becomes Docs headings and bold), and hosted on Render. `config/mcp.example.toml` maps all four operations to it. `[servers.x] bearer_token_env` names the `.env` variable holding the server's token (sent as `Authorization: Bearer`, https or localhost only), `timeout_seconds` (default 120) covers Render's cold start, and a 401 gets a "check the token" hint. Checked live against the server running locally in HTTP mode: the right token connects and finds every mapped tool; a wrong one is refused with the hint.
-- **Still to do (exit criteria):** (server v2 is live on Render with the new Google sign-in since 2026-12-19, checked with a read-only title search) `PULSE_MCP_TOKEN` is in `.env`; what's left is one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
+- **Still to do (exit criteria):** (server v2 is live on Render with the new Google sign-in since 2026-12-19, checked with a read-only title search) `PULSE_MCP_TOKEN` is in `.env`; what's left is one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `GROQ_API_KEY`).
 
 ### Exit criteria (M4)
 
@@ -443,8 +444,9 @@ Tune the `compose` prompt and bump its version if not.
 - **Lock (`lock.py`):** an operating-system lock on `data/.lock` for every writing command, released automatically on a crash. This replaces the 2-hour stale-lock rule.
 - **Observability (`runlog.py`):** `data/logs/runs.jsonl`, classify and compose usage in the manifest, and the `Run summary:` line.
 - **Schedule:** `scripts/schedule_weekly.ps1` (register, `-Preview`, `-Status`, `-Remove`) and `scripts/run_weekly.ps1`. **Not registered yet:** it would fail every Monday until the first real run works.
-- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 324.
-- **Still to do (exit criteria):** LLM credentials, theme approval, a real `draft_recipient`, the first real publish and its human check, then register the schedule and watch two Mondays.
+- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 354 with the Groq tests.
+- **Groq (2026-12-19):** free-plan client with a daily token budget, pacing from the rate-limit headers, and classification that saves each request and resumes after a limit (architecture §8.7). Estimated use: about 50,000 tokens for the first pulse, 10,000 to 25,000 for a normal week. Covered by `tests/test_groq.py`; **not yet run against the real API**.
+- **Still to do (exit criteria):** a Groq key, `pulse eval classify` at 85% or better on Groq, theme approval, a real `draft_recipient`, the first real publish and its human check, then register the schedule and watch two Mondays.
 
 ### Exit criteria (M5)
 
@@ -486,7 +488,7 @@ Tune the `compose` prompt and bump its version if not.
 | The model paraphrases quotes or runs past 250 words | Failed runs | Code-selected candidates, the verbatim validator, word-count feedback and up to 2 retries. |
 | Theme drift as user complaints change | Misleading trends | Frozen taxonomy, the 20% unassigned warning, and deliberate re-discovery. |
 | Low weekly review volume | Noisy rankings | The 2-week fallback below 30 reviews, labeled in the note. |
-| LLM cost grows | Budget | Classify only new reviews, use the Batches API, cache the stable prompt prefix, and track cost in the manifest. |
+| LLM cost grows | Budget | Groq's free plan, a daily token cap in code, only new reviews classified, and usage tracked in the manifest. |
 
 ---
 

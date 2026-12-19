@@ -2,7 +2,7 @@
 
 Turns public Groww **Play Store** reviews into a one-page weekly pulse: the top 3 themes, 3 verbatim user quotes and 3 action ideas, in 250 words or fewer. The pulse goes to a **Google Doc**, with a **Gmail draft** pointing to it, both created through MCP servers.
 
-> **Status:** Phases 0 to 5 are built and tested offline, and the Google Workspace MCP server is live on Render. Still to do: the first real run (needs LLM credentials and approved themes), then two scheduled Mondays. See the [implementation plan](Docs/implementation-plan.md).
+> **Status:** Phases 0 to 5 are built and tested offline, and the Google Workspace MCP server is live on Render. Still to do: the first real run (needs a Groq key and approved themes), then two scheduled Mondays. See the [implementation plan](Docs/implementation-plan.md).
 
 ## Docs
 
@@ -26,7 +26,7 @@ Then create your local config (these copies are git-ignored):
 1. Copy `config/settings.example.toml` to `config/settings.toml` and set `draft_recipient`.
 2. Copy `config/mcp.example.toml` to `config/mcp.toml` and point it at your Google Docs and Gmail MCP servers (from Phase 4).
 3. Copy `.env.example` to `.env` and set `PULSE_SALT` to a long random string. Never change it afterwards.
-4. Anthropic credentials (needed from Phase 2): sign in with `ant auth login`, or put `ANTHROPIC_API_KEY=...` in `.env`. Keys are created at https://platform.claude.com/settings/keys. Usage is billed to that Console organization.
+4. LLM key: put `GROQ_API_KEY=...` in `.env` (create one at https://console.groq.com/keys). Stay on Groq's **Free** plan with no payment method, and it can't cost anything. To use Claude instead (paid), set `[llm] provider = "anthropic"` in `settings.toml` and `ANTHROPIC_API_KEY` in `.env`.
 
 ## Commands
 
@@ -36,9 +36,9 @@ Then create your local config (these copies are git-ignored):
 | `pulse audit` | Check the database and `out/` for PII, and test fixtures for the synthetic marker | 1 ✅ |
 | `pulse themes discover \| approve \| show` | Propose, approve and show the 3–5 themes | 2 ✅ |
 | `pulse themes check [--reference]` | Compare classified theme shares with `config/themes.reference.yaml`; exits 1 when a theme is more than 5 points off or unassigned is outside 14–20% | 3 ✅ |
-| `pulse classify [--allow-large] [--no-wait]` | Assign new reviews to themes with Claude | 2 ✅ |
+| `pulse classify [--allow-large] [--no-wait]` | Assign new reviews to themes with the LLM | 2 ✅ |
 | `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
-| `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with Claude and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
+| `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with the LLM and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
 | `pulse publish [--week 2026-W48] [--dry-run] [--force-new-draft]` | Create or update the week's Google Doc, then a Gmail draft linking to it, through the MCP servers in `config/mcp.toml`. Draft only. `--dry-run` runs the pre-flight checks without MCP calls | 4 ✅ |
 | `pulse run [--week] [--until ingest\|classify\|validate] [--dry-run] [--recompose]` | Ingest, classify, compose and publish one week, with a one-line summary | 5 ✅ |
 
@@ -72,7 +72,7 @@ To look at the stored reviews, open `data/pulse.db` in a SQLite viewer such as [
 Only the **analysis corpus** is themed: English reviews with more than 8 words (`[analysis]` in `settings.toml`). Other reviews stay stored but aren't themed.
 
 ```
-uv run pulse themes discover     # Claude proposes 3-5 themes -> config/themes.proposed.yaml
+uv run pulse themes discover     # Claude only: the sample is too big for Groq's free plan
 # review and edit config/themes.proposed.yaml; compare it with config/themes.reference.yaml
 # (or approve the reference directly: pulse themes approve --file config/themes.reference.yaml)
 uv run pulse themes approve      # freezes it as taxonomy v1 (database + config/themes.yaml)
@@ -82,7 +82,9 @@ uv run pulse themes check        # shares vs the reference proxy shares
 uv run pulse eval classify       # accuracy on tests/eval/classify_labeled.csv
 ```
 
-Each command prints its Claude token usage and an estimated cost.
+Each command prints its token usage.
+
+**Token limits (Groq).** `pulse` stops itself at `[llm] daily_token_budget`, 100,000 tokens a day by default and never more than 200,000. The count is kept in `data/llm_usage.json` and resets at 05:30 IST. When a limit is reached, finished work is saved and the command exits with code 3: run it again later and it continues. By estimate, the first pulse uses about 50,000 tokens and a normal week 10,000 to 25,000. `pulse run` classifies only the reporting week and the 4 weeks before it; `pulse classify` covers all 12 weeks (about 130,000 tokens, so two days).
 
 ### Publishing (Phase 4)
 
@@ -130,7 +132,7 @@ The task runs while you are signed in to Windows. If the PC was off or asleep, i
 | Situation | What to do |
 | --- | --- |
 | A run failed | Fix what the message says and run `uv run pulse run` again. Re-running is safe: a validated note is reused, and the same doc is updated. |
-| Exit code 3 | Another command is running, or Claude is still processing a batch. Run it again later; the scheduled script retries hourly, three attempts in all. |
+| Exit code 3 | Another command is running, or a token limit was reached. Run it again later; the scheduled script retries hourly, three attempts in all. |
 | The PC missed a whole week | `uv run pulse run --week 2026-W48` (within the last 12 weeks) |
 | The note isn't good enough | `uv run pulse run --week 2026-W48 --recompose` writes a new one and updates the same doc. An existing draft keeps the old text; use `pulse publish --week 2026-W48 --force-new-draft` for a new one. |
 | More than 20% unassigned, or a new topic | `pulse themes discover`, edit, `pulse themes approve`, then `pulse classify` |
@@ -147,7 +149,7 @@ uv run ruff format --check
 uv run pytest
 ```
 
-Tests never call the Claude API or real MCP servers, so they need no secrets.
+Tests never call an LLM API or real MCP servers, so they need no secrets.
 
 ## Ground rules
 

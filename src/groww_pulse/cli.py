@@ -13,7 +13,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from enum import StrEnum
 from functools import wraps
 from pathlib import Path
@@ -49,7 +49,9 @@ from groww_pulse.compose.quotes import QuoteError
 from groww_pulse.config import ConfigError, Settings, load_mcp_config, load_settings
 from groww_pulse.ingest.base import IngestError
 from groww_pulse.ingest.pipeline import default_window, make_adapter, run_ingest
-from groww_pulse.llm.client import LLMClient, LLMError, Usage
+from groww_pulse.llm.budget import DailyBudget
+from groww_pulse.llm.client import LimitReached, LLMClient, LLMError
+from groww_pulse.llm.groq_client import GroqClient
 from groww_pulse.llm.prompts import CLASSIFY_VERSION, COMPOSE
 from groww_pulse.lock import LockBusy, run_lock
 from groww_pulse.privacy.audit import Finding, audit_database, audit_fixtures, audit_outputs
@@ -155,6 +157,10 @@ def _fail(message: str, code: int = 1) -> NoReturn:
     raise Failed(message, code)
 
 
+def _code(exc: BaseException) -> int:
+    return TRY_LATER if isinstance(exc, LimitReached) else 1
+
+
 def _logged(session: Session, name: str, call: Callable[[], Any]) -> Any:
     """Run one stage, recording its outcome and time."""
     stage = session.start(name)
@@ -227,20 +233,26 @@ def _database(settings: Settings) -> Iterator[sqlite3.Connection]:
         yield conn
 
 
-def _make_llm(model: str) -> LLMClient:
-    """Build the Claude client. Tests replace this with a recorded-response fake."""
-    return LLMClient(model)
+def _make_llm(settings: Settings) -> LLMClient | GroqClient:
+    """Build the configured provider's client. Tests replace this with a fake."""
+    llm = settings.llm
+    if llm.provider == "anthropic":
+        return LLMClient(llm.model)
+    path = settings.paths.data_dir / "llm_usage.json"
+    return GroqClient(llm.model, DailyBudget(path, llm.daily_token_budget))
 
 
-def _llm(settings: Settings) -> LLMClient:
+def _llm(settings: Settings) -> LLMClient | GroqClient:
     _load_env()
-    llm = _make_llm(settings.llm.model)
+    llm = _make_llm(settings)
     llm.check()  # fail fast on credentials or a retired model (CLS-12, CLS-13)
     return llm
 
 
-def _usage(usage: Usage) -> None:
-    typer.echo(f"Claude usage: {usage.summary()}")
+def _usage(llm: LLMClient | GroqClient) -> None:
+    budget = getattr(llm, "budget", None)
+    today = f"; {budget.used:,} of {budget.tokens:,} tokens used today" if budget else ""
+    typer.echo(f"LLM usage: {llm.usage.summary()}{today}")
 
 
 def _note_llm(ctx: typer.Context, stage: str, llm: LLMClient, prompt_ver: str) -> None:
@@ -399,7 +411,17 @@ def classify(
         typer.Option("--no-wait", help="Submit a Message Batch and return without waiting."),
     ] = False,
 ) -> ClassifyStats:
-    """Assign analysis-corpus reviews to the approved themes with Claude."""
+    """Assign analysis-corpus reviews to the approved themes."""
+    return _classify(ctx, allow_large=allow_large, no_wait=no_wait)
+
+
+def _classify(
+    ctx: typer.Context,
+    *,
+    allow_large: bool = False,
+    no_wait: bool = False,
+    window: tuple[date, date] | None = None,
+) -> ClassifyStats:
     try:
         settings = _settings(ctx)
         llm = _llm(settings)
@@ -411,11 +433,12 @@ def classify(
                 today=_today(settings),
                 allow_large=allow_large,
                 wait=not no_wait,
+                window=window,
             )
             with conn:
                 set_meta(conn, "last_classify_usage", json.dumps(llm.usage.as_dict()))
     except AnalysisErrors as exc:
-        _fail(str(exc))
+        _fail(str(exc), _code(exc))
     _note_llm(ctx, "classify", llm, CLASSIFY_VERSION)
     ctx.obj["session"].note(
         taxonomy_ver=stats.taxonomy_ver,
@@ -425,7 +448,9 @@ def classify(
         batch_running=stats.still_running,
     )
     _print_classify(stats)
-    _usage(llm.usage)
+    _usage(llm)
+    if stats.limit_reached:
+        _fail(f"{stats.limit_reached} {stats.left} review(s) are left.", TRY_LATER)
     return stats
 
 
@@ -490,7 +515,7 @@ def compose(ctx: typer.Context, week: WeekOption = None) -> None:
                 earlier_llm=ctx.obj["session"].llm,
             )
     except AnalysisErrors as exc:
-        _fail(str(exc))
+        _fail(str(exc), _code(exc))
     _note_llm(ctx, "compose", llm, COMPOSE.version)
     ctx.obj["session"].note(
         week=report.week.label,
@@ -501,7 +526,7 @@ def compose(ctx: typer.Context, week: WeekOption = None) -> None:
         note=report.outcome.status,
     )
     _print_compose(report)
-    _usage(llm.usage)
+    _usage(llm)
     if report.outcome.status != "validated":
         raise Failed("the note failed validation, so nothing can be published")
 
@@ -681,9 +706,16 @@ def _run_week(
             return "ingested"
         with _database(settings) as conn:
             require_ingested(conn, target)  # before any paid call
-        stats = ctx.invoke(classify, ctx=ctx, allow_large=False, no_wait=False)
-        if stats.still_running:  # CLS-08: never compose from half the classifications
-            _fail("Claude is still processing the batch. Run `pulse run` again later.", TRY_LATER)
+        # Only the reporting week and the 4 weeks it is compared with. `pulse classify`
+        # covers the whole 12-week corpus.
+        window = (target.start - timedelta(weeks=4), target.end)
+
+        def classify_window() -> None:
+            stats = _classify(ctx, window=window)
+            if stats.still_running:  # CLS-08: never compose from half the classifications
+                _fail("The batch is still processing. Run `pulse run` again later.", TRY_LATER)
+
+        _logged(ctx.obj["session"], "classify", classify_window)
         if until == Stage.classify:
             return "classified"
         ctx.invoke(compose, ctx=ctx, week=target.label)
@@ -734,8 +766,13 @@ def _summary(session: Session, week: str, outcome: str, seconds: float) -> str:
         parts.append(f"{counts['words']} words")
     if session.llm:
         costs = [entry["cost_usd"] for entry in session.llm]
-        known = None not in costs
-        parts.append(f"Claude ${sum(costs):.2f}" if known else "Claude cost unknown")
+        tokens = sum(
+            entry[k]
+            for entry in session.llm
+            for k in ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens")
+        )
+        cost = f"${sum(costs):.2f}" if None not in costs else "cost unknown"
+        parts.append(f"LLM {tokens:,} tokens, {cost}")
     if "doc" in counts:
         parts.append(f"doc {counts['doc']}, draft {counts['draft']}")
     return "; ".join(parts)
@@ -776,7 +813,7 @@ def themes_discover(
         n = proposal.coverage[theme.id]
         typer.echo(f"  {theme.id}: {theme.name} ({n}, {n / proposal.sample_size:.0%})")
     typer.echo(f"  unassigned: {proposal.unassigned / proposal.sample_size:.0%} of the sample")
-    _usage(llm.usage)
+    _usage(llm)
     typer.echo(f"Review and edit {path}, then run `pulse themes approve`.")
 
 
@@ -911,7 +948,7 @@ def eval_classify(
         typer.echo(
             f"  {theme}: precision {report.precision(theme):.0%}, recall {report.recall(theme):.0%}"
         )
-    _usage(llm.usage)
+    _usage(llm)
     out = settings.paths.out_dir / "eval" / f"classify-{_today(settings)}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(

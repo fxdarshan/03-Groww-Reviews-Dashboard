@@ -93,13 +93,42 @@ class IngestSettings(_Strict):
     play_public: PlayPublicSettings = PlayPublicSettings()
 
 
+# Per provider: model, reviews per classification request, quote candidates per theme.
+# Groq's are small because its free plan allows only a few thousand tokens a minute.
+LLM_DEFAULTS: dict[str, dict[str, Any]] = {
+    "groq": {"model": "openai/gpt-oss-120b", "classify_batch_size": 40, "quote_candidates": 5},
+    "anthropic": {"model": "claude-opus-5-5", "classify_batch_size": 50, "quote_candidates": 8},
+}
+
+
 class LLMSettings(_Strict):
-    model: str = "claude-opus-5-5"
+    provider: Literal["groq", "anthropic"] = "groq"
+    model: str = ""  # empty means the provider's default, filled in below
     max_reviews_per_run: int = Field(5000, ge=1)  # pulse classify cap (ING-24)
     discover_sample_size: int = Field(400, ge=50, le=2000)
-    classify_batch_size: int = Field(50, ge=5, le=100)  # reviews per request
+    classify_batch_size: int = Field(40, ge=5, le=100)  # reviews per request
+    # groq only: our own cap per UTC day, never above the free plan's 200,000
+    daily_token_budget: int = Field(100_000, ge=10_000, le=200_000)
+    quote_candidates: int = Field(5, ge=3, le=8)  # per top theme, sent to the note writer
     sync_threshold: int = Field(200, ge=0)  # below this, no Message Batch
     batch_wait_minutes: int = Field(60, ge=0)  # then exit; the next run resumes (CLS-08)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _provider_defaults(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        defaults = LLM_DEFAULTS.get(data.get("provider", "groq"), {})
+        return {**defaults, **{k: v for k, v in data.items() if v != ""}}
+
+    @model_validator(mode="after")
+    def _model_matches_provider(self) -> LLMSettings:
+        if self.model.startswith("claude") != (self.provider == "anthropic"):
+            raise ValueError(
+                f"model '{self.model}' isn't a {self.provider} model. Set provider to match, or "
+                "remove model to use the provider's default."
+            )
+        return self
 
 
 Language = Literal["en", "hi", "hinglish", "unknown"]

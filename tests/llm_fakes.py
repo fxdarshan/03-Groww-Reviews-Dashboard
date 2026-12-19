@@ -36,11 +36,7 @@ def rule_reply(user: str, keywords: dict[str, tuple[str, ...]] = KEYWORDS) -> Cl
         theme = next(
             (tid for tid, words in keywords.items() if any(w in text for w in words)), None
         )
-        rating = review["rating"]
-        sentiment = "negative" if rating <= 2 else "positive" if rating >= 4 else "neutral"
-        results.append(
-            ReviewResult(id=review["id"], theme_id=theme, sentiment=sentiment, confidence=0.9)
-        )
+        results.append(ReviewResult(id=review["id"], theme_id=theme))
     return ClassifyResult(results=results)
 
 
@@ -50,6 +46,7 @@ Fault = Callable[[str, ClassifyResult], ClassifyResult]
 @dataclass
 class FakeLLM:
     model: str = "claude-opus-5-5"
+    supports_batches: bool = True
     discovery: DiscoveryResult | None = None
     keywords: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(KEYWORDS))
     faults: list[Any] = field(default_factory=list)  # consumed one per classify call

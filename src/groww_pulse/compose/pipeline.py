@@ -119,7 +119,9 @@ def compose_week(
         settings.analysis,
         min_weekly_reviews=settings.window.min_weekly_reviews,
     )
-    cset = select_candidates(conn, ranking, settings.analysis)
+    cset = select_candidates(
+        conn, ranking, settings.analysis, per_theme=settings.llm.quote_candidates
+    )
     outcome = compose_note(llm, ranking, cset, generated=today)
 
     created = datetime.now(UTC)

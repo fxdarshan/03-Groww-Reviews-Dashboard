@@ -294,7 +294,6 @@ def test_classify_small_run_then_rerun_makes_no_calls(tmp_path, db, approved):
     praise = next(r for r in rows if "Really good app" in r.text)
     assert stored[kyc.review_key][0] == "kyc_onboarding"
     assert stored[praise.review_key][0] is None  # fits no theme
-    assert stored[praise.review_key][1] == "positive"  # but the model did judge it
     ineligible = {r.review_key for r in rows[30:]}
     assert not ineligible & stored.keys()
 
@@ -308,7 +307,7 @@ def test_CLS_01_unknown_theme_becomes_unassigned(tmp_path, db, approved):
     llm = FakeLLM(faults=[retheme("r1", "made_up_theme")])
     stats = classify(db, llm, settings_for(tmp_path), today=TODAY)
     assert stats.tally.bad_theme == 1
-    assert assignments(db)[rows[0].review_key][0] is None
+    assert assignments(db)[rows[5].review_key][0] is None  # r1 is the newest review
 
 
 def test_CLS_02_missing_review_is_retried_once_then_left_unassigned(tmp_path, db, approved):
@@ -324,14 +323,15 @@ def test_CLS_02_missing_review_is_retried_once_then_left_unassigned(tmp_path, db
     llm = FakeLLM(faults=[drop("r2"), drop("r1")] + [None] * 5)
     stats = classify(db, llm, settings_for(tmp_path), today=TODAY)
     assert stats.tally.failed == 1
-    failed = [k for k, v in assignments(db).items() if v[1] is None]
-    assert len(failed) == 1 and failed[0] in {r.review_key for r in rows + rows2}
+    by_date = sorted(rows[:6] + rows2[:6], key=lambda r: r.review_date, reverse=True)  # r1, r2, ...
+    stored = assignments(db)
+    assert len(stored) == 12 and stored[by_date[1].review_key][0] is None
 
 
 def test_CLS_03_and_CLS_04_unknown_and_duplicate_ids(tmp_path, db, approved):
     seed(db, 6)
-    extra = ReviewResult(id="r99", theme_id="app_stability", sentiment="neutral", confidence=1)
-    dup = ReviewResult(id="r1", theme_id="app_stability", sentiment="neutral", confidence=1)
+    extra = ReviewResult(id="r99", theme_id="app_stability")
+    dup = ReviewResult(id="r1", theme_id="app_stability")
     llm = FakeLLM(faults=[with_extra(extra)])
     stats = classify(db, llm, settings_for(tmp_path), today=TODAY)
     assert stats.tally.unknown_ids == 1 and stats.stored == 6
@@ -363,9 +363,9 @@ def test_CLS_06_refused_review_is_isolated_and_left_unassigned(tmp_path, db, app
     stored = assignments(db)
     assert stats.tally.failed == 1 and len(stored) == 8
     refused = next(r for r in rows if r.text.endswith("(case 5)"))
-    assert stored[refused.review_key] == (None, None, None, 1)  # failure: no sentiment
-    others = [v for k, v in stored.items() if k != refused.review_key]
-    assert all(v[1] is not None for v in others)
+    assert stored[refused.review_key] == (None, None, None, 1)
+    kyc = next(r for r in rows if "KYC" in r.text)
+    assert stored[kyc.review_key][0] == "kyc_onboarding"  # the rest of the request survives
 
 
 def test_ING_24_cap_stops_before_any_call(tmp_path, db, approved):
@@ -584,7 +584,7 @@ def test_usage_applies_the_batch_discount():
 
 def test_classify_prompt_lists_every_theme_and_its_rules(db, approved):
     prompt = classify_prompt(active_taxonomy(db).themes)
-    assert prompt.version == "classify-v1"
+    assert prompt.version == "classify-v2"
     for tid in THEMES:
         assert f'<theme id="{tid}">' in prompt.system
     assert "Include when: mentions kyc_onboarding" in prompt.system
@@ -653,7 +653,7 @@ def test_cli_discover_approve_classify_show(tmp_path, monkeypatch):
     result = runner.invoke(cli.app, [*base, "classify"])
     assert result.exit_code == 0, result.output
     assert "Assigned to a theme: 50 of 60" in result.output
-    assert "Claude usage:" in result.output
+    assert "LLM usage:" in result.output
 
     result = runner.invoke(cli.app, [*base, "themes", "show"])
     assert result.exit_code == 0 and "kyc_onboarding: KYC and onboarding (10)" in result.output

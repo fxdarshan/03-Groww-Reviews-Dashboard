@@ -13,7 +13,7 @@ def test_settings_example_loads():
     settings = load_settings(CONFIG / "settings.example.toml")
     assert settings.app.play_package_id == "com.nextbillion.groww"
     assert settings.window.timezone == "Asia/Kolkata"
-    assert settings.llm.model == "claude-opus-5-5"
+    assert (settings.llm.provider, settings.llm.model) == ("groq", "openai/gpt-oss-120b")
 
 
 def test_mcp_example_loads():
