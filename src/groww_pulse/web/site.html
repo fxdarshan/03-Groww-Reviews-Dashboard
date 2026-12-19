@@ -5,7 +5,7 @@
 <title>Groww review pulse</title>
 <meta name="claude:search" content="A dashboard of public Google Play reviews of the Groww app. The Weekly pulse tab gives the week's headline, key numbers, top three themes, user quotes and action ideas. The Explore tab has weekly volume, ratings, themes, app versions and a searchable list of anonymous reviews. Light and dark, green on white.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Instrument+Sans:400,500,600,700&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Instrument+Sans:400,500,600,700|Fredoka:500,600&amp;display=swap">
 <style>
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0c1613);--soft:light-dark(#eef6f2,#13221d);--card:light-dark(#ffffff,#13221d);
@@ -16,7 +16,8 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,p,ul,ol,figure,blockquote{margin:0;padding:0}ul,ol{list-style:none}
-h1{font-size:clamp(30px,4.6vw,50px);line-height:1.06;letter-spacing:-.025em;text-wrap:balance;max-width:19ch}
+h1,h2,h3,header b,.kpis b,.card .big{font-family:Fredoka,"Instrument Sans",system-ui,sans-serif;font-weight:600}
+h1{font-size:clamp(30px,4.6vw,50px);line-height:1.06;letter-spacing:-.01em;text-wrap:balance;max-width:19ch}
 h2{font-size:23px;line-height:1.2;letter-spacing:-.01em}h3{font-size:18px;line-height:1.3}
 a{color:var(--main)}small,.dim{color:var(--dim);font-size:14px}
 button,select,input{font:inherit;color:inherit}
@@ -75,6 +76,31 @@ select{font-size:16px;max-width:100%}
 .key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--dim)}.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
 footer{background:var(--soft);padding-block:24px;font-size:14px;color:var(--dim)}
 [hidden]{display:none!important}
+/* Motion. Hover uses translate/scale/rotate; script animates transform, so the two add up. */
+:root{--spring:linear(0,.28 8%,.92 19%,1.16 29%,1.09 38%,.96 50%,.985 62%,1.01 74%,1)}
+body,.hero,.card,footer{transition:background-color .4s}
+button,.btn,nav a,select,.card,figure,.acts li,.tag,.list li,.weeks i,.mini i,.kpis div,svg circle,.stars span,.themes button .bar,.line .bar{transition:scale .6s var(--spring),translate .6s var(--spring),rotate .6s var(--spring),background-color .25s,box-shadow .3s}
+button:hover:not(:disabled),.btn:hover,nav a:hover,select:hover{scale:1.06}
+button:active:not(:disabled),.btn:active,nav a:active{scale:1.12 .86;transition-duration:.1s}
+.card{transform-style:preserve-3d;will-change:transform}.card:hover{scale:1.035;translate:0 -6px;box-shadow:0 18px 34px -18px light-dark(#0b6b4d66,#000)}
+.card:hover .bar,.line:hover .bar,.themes button:hover .bar{scale:1 1.5}.card:hover .tag{rotate:-6deg;scale:1.12}
+figure{transform-origin:left}figure:hover{scale:1.03;rotate:-.6deg}.acts li:hover{translate:8px 0}.acts li:hover .tag{scale:1.12;rotate:-3deg}
+.kpis div{transform-origin:left bottom}.kpis div:hover{scale:1.1}
+.list li:hover{translate:8px 0}.themes button:hover{scale:1.015}
+.stars span{display:inline-block}.stars:hover span,li:hover>.row .stars span,figure:hover .stars span{translate:0 -4px;scale:1.2}
+.stars span:nth-child(2){transition-delay:.04s}.stars span:nth-child(3){transition-delay:.08s}.stars span:nth-child(4){transition-delay:.12s}.stars span:nth-child(5){transition-delay:.16s}
+.weeks button:hover:not(:disabled){scale:1}.weeks i,.mini i{transform-origin:bottom}
+.weeks b{font-weight:inherit;transition:translate .6s var(--spring)}.weeks button:hover b{translate:0 -20px}.weeks button:hover+button b,.weeks button:has(+button:hover) b{translate:0 -8px}.weeks button:hover i{scale:1.1 1.16}.weeks button:hover+button i,.weeks button:has(+button:hover) i{scale:.98 1.06}.weeks button:active i{scale:1.22 .8;transition-duration:.1s}
+.mini div:hover i{scale:1.15 1.2}
+svg circle{transform-box:fill-box;transform-origin:center}svg circle:hover{scale:1.9}
+.bar i{transform-origin:left}
+.top{display:flex;flex-wrap:wrap;gap:8px 40px;align-items:center;justify-content:space-between;margin-top:22px}.top>div:first-child{flex:1 1 320px}.top h1{margin-top:0}
+.pip{position:relative;flex:0 0 auto;width:clamp(150px,20vw,210px);margin:56px clamp(0px,4vw,60px) 0 auto}
+#pip{display:block;width:100%;min-height:0;padding:0;border:0;background:none;touch-action:manipulation}#pip:hover,#pip:active{scale:1}
+#pip svg{overflow:visible}#pip svg *{transform-box:fill-box}#body{transform-origin:50% 100%}#shade{transform-origin:center}#leaf{transform-origin:50% 100%;transition:rotate .7s var(--spring)}#pip:hover #leaf{rotate:14deg}
+.say{position:absolute;bottom:calc(100% - 6px);right:0;width:max-content;max-width:230px;padding:8px 14px;border-radius:16px 16px 4px 16px;background:var(--bg);font-size:15px;font-weight:600;line-height:1.3;transform-origin:80% 100%}
+.bit{position:absolute;left:50%;top:45%;width:13px;height:13px;border-radius:0 100% 0 100%;pointer-events:none}
+.calm,.calm *{transition:none!important}
 </style>
 </head>
 <body>
@@ -123,6 +149,7 @@ footer{background:var(--soft);padding-block:24px;font-size:14px;color:var(--dim)
 <script>
 {
 const D=/*DATA*/null;
+const root=document.documentElement;
 const $=i=>document.getElementById(i),W=D.weeks,T=D.themes,R=D.reviews,last=W.length-1;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const M='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
@@ -130,7 +157,7 @@ const dm=(s,y)=>{const [a,b,c]=s.split('-');return +c+' '+M[b-1]+(y?' '+a:'')};
 const sum=a=>a.reduce((x,y)=>x+y,0),num=n=>n.toLocaleString('en-IN'),pct=x=>Math.round(100*x)+'%';
 const avg=d=>sum(d.map((n,i)=>n*(i+1)))/sum(d),low=d=>(d[0]+d[1])/sum(d);
 const dist=rs=>{const d=[0,0,0,0,0];for(const r of rs)d[r[2]-1]++;return d};
-const star=n=>`<span class="stars" role="img" aria-label="${n} out of 5 stars">${'★'.repeat(n)+'☆'.repeat(5-n)}</span>`;
+const star=n=>`<span class="stars" role="img" aria-label="${n} out of 5 stars">${[1,2,3,4,5].map(k=>`<span aria-hidden="true">${k<=n?'★':'☆'}</span>`).join('')}</span>`;
 const name=i=>i>=0?T[i].name:i===-1?'No theme':'Not labelled yet',byId=id=>T.find(t=>t.id===id);
 const det=W.map((_,i)=>R.filter(r=>r[1]===i));
 const ready=det.map(rs=>rs.length>0&&rs.every(r=>r[4]>-2));
@@ -154,6 +181,26 @@ function headline(i){
   return `${b.t.name} leads the week, in ${pct(b.n/det[i].length)} of detailed reviews`;
 }
 
+// Pip, the mascot: worried when a theme spikes, asleep when the week has no themes yet.
+const mood=i=>!ready[i]?'asleep':W[i].pulse&&W[i].pulse.themes.some(t=>t.spike)?'worried':'happy';
+function says(i){
+  const d=W[i].stars,a=[];
+  if(!ready[i])return ['Zzz… no themes for this week yet.',`${num(d[4])} people still gave 5★!`,`${num(sum(d))} reviews came in this week.`];
+  const k=T.map((t,n)=>({t,n:counts(i,n),a:avg(dist(det[i].filter(r=>r[4]===n)))})).filter(o=>o.n);
+  const worst=[...k].sort((x,y)=>x.a-y.a)[0],best=[...k].sort((x,y)=>y.a-x.a)[0],sp=W[i].pulse&&W[i].pulse.themes.find(t=>t.spike);
+  a.push(sp?`Uh-oh. ${sp.name} needs some love.`:'A calm week. Nothing spiked!');
+  a.push(`${num(d[4])} people gave 5★!`,`Happiest topic: ${best.t.name}, ${best.a.toFixed(1)}★.`,`Grumpiest topic: ${worst.t.name}, ${worst.a.toFixed(1)}★.`);
+  return a;
+}
+const pip=m=>`<svg viewBox="0 0 200 200" aria-hidden="true"><ellipse id="shade" cx="100" cy="190" rx="62" ry="8" fill="light-dark(#0b6b4d33,#0006)"/>
+<g id="body"><g id="leaf"><path d="M100 62V36" stroke="light-dark(#0b6b4d,#2f9d78)" stroke-width="6" stroke-linecap="round"/><path d="M100 40C98 14 74 8 56 14c2 22 22 34 44 26Z" fill="#37b184"/><path d="M100 36c0-22 18-32 38-28 2 20-14 34-38 28Z" fill="#7bdcae"/></g>
+<path d="M100 54c44 0 66 34 66 74 0 42-26 60-66 60s-66-18-66-60c0-40 22-74 66-74Z" fill="#2aa579"/><path d="M62 88c8-16 22-22 34-22" fill="none" stroke="#8ce6bd" stroke-width="8" stroke-linecap="round"/>
+<ellipse cx="100" cy="158" rx="36" ry="22" fill="#56c79a"/>
+<g fill="#ff9d8a" opacity=".8"><ellipse cx="56" cy="132" rx="10" ry="6"/><ellipse cx="144" cy="132" rx="10" ry="6"/></g>
+${m==='asleep'?'<g fill="none" stroke="#0a3527" stroke-width="5" stroke-linecap="round"><path d="M64 114q11 9 22 0M114 114q11 9 22 0"/><path d="M94 134h12"/></g>'
+:`<g class="eye"><circle cx="75" cy="112" r="15" fill="#fff"/><circle class="pupil" cx="75" cy="112" r="8" fill="#0a3527"/></g><g class="eye"><circle cx="125" cy="112" r="15" fill="#fff"/><circle class="pupil" cx="125" cy="112" r="8" fill="#0a3527"/></g>
+${m==='worried'?'<g fill="none" stroke="#0a3527" stroke-width="5" stroke-linecap="round"><path d="M60 94l20-7M140 94l-20-7M90 142q10-9 20 0"/></g><path d="M158 78c6 9 8 12 8 16a8 8 0 0 1-16 0c0-4 2-7 8-16Z" fill="#8fd4ff"/>':'<path d="M86 132q14 18 28 0Z" fill="#0a3527" stroke="#0a3527" stroke-width="4" stroke-linejoin="round"/>'}`}</g></svg>`;
+
 function pulse(){
   const i=S.week,w=W[i],p=w.pulse,d=w.stars,o=i?W[i-1].stars:undefined,dd=dist(det[i]);
   const state=p?(p.doc?'Published':'Ready, not published'):'No pulse yet';
@@ -165,8 +212,9 @@ function pulse(){
   <button id="next" type="button" aria-label="Next week" ${i<last?'':'disabled'}>→</button>
   <span class="tag"><span class="dot ${p?'p':''}"></span>${state}</span></div>
   ${p&&p.doc?`<div class="row"><a class="btn" href="${esc(mail)}" target="_blank" rel="noopener">Draft in Gmail</a><a class="btn go" href="${esc(doc(p.doc))}" target="_blank" rel="noopener">Open Google Doc</a></div>`:''}</div>
-  <h1>${esc(headline(i))}</h1>
-  <p class="lead">${ready[i]?`Across all ${num(sum(d))} reviews, Groww averages ${avg(d).toFixed(1)}★. The ${det[i].length} people who wrote more than a few words average ${avg(dd).toFixed(1)}★.`:'Themes for this week have not been worked out yet, so only the review numbers are shown.'}</p>
+  <div class="top"><div><h1>${esc(headline(i))}</h1>
+  <p class="lead">${ready[i]?`Across all ${num(sum(d))} reviews, Groww averages ${avg(d).toFixed(1)}★. The ${det[i].length} people who wrote more than a few words average ${avg(dd).toFixed(1)}★.`:'Themes for this week have not been worked out yet, so only the review numbers are shown.'}</p></div>
+  <div class="pip"><p class="say" id="say" aria-live="polite">${esc(says(i)[0])}</p><button id="pip" type="button" aria-label="Pip the sprout. Press for another fact about this week">${pip(mood(i))}</button></div></div>
   <div class="kpis">${kpi(num(sum(d)),'Reviews',diff(sum(d),o&&sum(o),x=>num(x),''))}
   ${kpi(avg(d).toFixed(1)+'★','Average rating',diff(+avg(d).toFixed(1),o&&+avg(o).toFixed(1),x=>x.toFixed(1),''))}
   ${kpi(pct(low(d)),'Gave 1–2★',diff(Math.round(low(d)*100),o&&Math.round(low(o)*100),x=>String(x),' pts'))}
@@ -183,10 +231,61 @@ function pulse(){
   <section><details><summary><span class="dot p"></span>All quality checks passed</summary><ul class="checks"><li>Quotes are word for word from reviews</li><li>Exactly 3 quotes and 3 actions</li><li>No more than 5 themes</li><li>${p.words} words, under the 250 limit</li><li>No personal details found</li><li>Every point is backed by 2 or more reviews</li></ul></details></section>`
   :`<section><h2>No pulse for this week</h2><p>The weekly note is written once a week has ended and its reviews have themes. <a href="#pulse" id="tolatest">Go to the latest pulse</a></p></section>`}
   <section><h2>All published pulses</h2><ul class="row">${W.map((x,k)=>x.pulse&&x.pulse.doc?`<li><a class="btn" href="${esc(doc(x.pulse.doc))}" target="_blank" rel="noopener">${dm(x.start)} – ${dm(x.end,1)}</a></li>`:'').reverse().join('')||'<li>None yet</li>'}</ul></section></div>`;
-  const go=(k,id)=>{S.week=k;pulse();$(id)&&$(id).focus()};
+  const go=(k,id)=>{S.week=k;pulse();enter($('v-pulse'));$(id)&&$(id).focus()};
   $('prev').onclick=()=>go(i-1,'prev');$('next').onclick=()=>go(i+1,'next');$('pick').onchange=e=>go(+e.target.value,'pick');
+  $('pip').onclick=()=>{const a=says(i);S.fact=((S.fact||0)+1)%a.length;$('say').textContent=a[S.fact];hop()};S.fact=0;idle();
   if($('tolatest'))$('tolatest').onclick=e=>{e.preventDefault();go(newest,'pick')};
 }
+
+// --- motion -----------------------------------------------------------------------------
+const still=matchMedia('(prefers-reduced-motion: reduce)');
+const SOFT='cubic-bezier(.3,0,.3,1)',SQ=[[1,1],[1.14,.82],[.92,1.12],[1.05,.95],[.99,1.02],[1,1]];
+const move=(e,k,o)=>e&&!still.matches&&e.animate?e.animate(k,{duration:600,easing:'ease-out',fill:'backwards',...o}):null;
+const squash=e=>move(e,SQ.map(([x,y])=>({transform:`scale(${x},${y})`,easing:SOFT})),{duration:620});
+const popIn=(e,d)=>move(e,[{transform:'translateY(26px) scale(.9,1.06)',opacity:0},{transform:'translateY(-7px) scale(1.04,.95)',opacity:1,offset:.5},{transform:'translateY(2px) scale(.99,1.02)',offset:.75},{transform:'none'}],{duration:680,delay:d||0});
+const growUp=(e,d)=>move(e,[{transform:'scale(1.1,0)'},{transform:'scale(.88,1.18)',offset:.5},{transform:'scale(1.08,.93)',offset:.74},{transform:'none'}],{duration:760,delay:d||0});
+const growRight=(e,d)=>move(e,[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:800,delay:d||0,easing:'cubic-bezier(.2,.9,.3,1)'});
+function roll(b){
+  const end=b.textContent,m=end.match(/[\d,.]+/);if(still.matches||!m)return;
+  const to=parseFloat(m[0].replace(/,/g,'')),dp=(m[0].split('.')[1]||'').length,t0=performance.now();
+  const f=now=>{const k=Math.min(1,(now-t0)/800),v=to*(1-Math.pow(1-k,3));if(!b.isConnected)return;
+    b.textContent=k<1?end.replace(m[0],dp?v.toFixed(dp):num(Math.round(v))):end;if(k<1)requestAnimationFrame(f);else squash(b.parentNode)};
+  requestAnimationFrame(f);
+}
+// Things below the fold play once, when they scroll into view. They are visible without it.
+const seen=new IntersectionObserver(es=>{let n=0;for(const x of es)if(x.isIntersecting){const e=x.target;seen.unobserve(e);const d=n++*60;e.matches('.mini i')?growUp(e,d):e.matches('.bar')?[...e.children].forEach(c=>growRight(c,d)):popIn(e,d)}},{rootMargin:'0px 0px -6% 0px'});
+const watch=(root,q)=>{if(!still.matches)root.querySelectorAll(q).forEach(e=>seen.observe(e))};
+function enter(v){
+  v.querySelectorAll('.kpis b').forEach(roll);
+  if(v.id==='v-pulse'){popIn(v.querySelector('h1'));popIn($('say'),350);hop();watch(v,'.card,.card .bar,figure,.acts li')}
+  else{v.querySelectorAll('.weeks i').forEach((e,k)=>growUp(e,k*45));watch(v,'.line .bar,.themes .bar,.mini i')}
+}
+// Pip
+const part=q=>document.querySelector('#pip '+q);
+let calmLoop=null;
+function idle(){calmLoop&&calmLoop.cancel();calmLoop=move(part('#body'),[{transform:'scale(1,1)'},{transform:'scale(1.035,.965)'},{transform:'scale(1,1)'}],{duration:2600,iterations:Infinity,easing:'ease-in-out'})}
+function hop(){
+  move(part('#body'),[{transform:'none'},{transform:'scale(1.22,.72)',offset:.16},{transform:'translateY(-52px) scale(.84,1.2)',offset:.4},{transform:'translateY(-58px) scale(.95,1.06)',offset:.48},{transform:'translateY(0) scale(.88,1.16)',offset:.64},{transform:'scale(1.26,.7)',offset:.72},{transform:'scale(.93,1.1)',offset:.84},{transform:'scale(1.03,.97)',offset:.93},{transform:'none'}],{duration:980,easing:SOFT});
+  move(part('#shade'),[{transform:'none'},{transform:'scale(.55)',offset:.45},{transform:'scale(1.15)',offset:.72},{transform:'none'}],{duration:980});
+  move($('say'),SQ.map(([x,y])=>({transform:`scale(${x},${y})`})),{duration:520,delay:120});
+  const box=document.querySelector('.pip');
+  if(!still.matches&&box)for(let k=0;k<12;k++){
+    const b=document.createElement('i'),a=Math.PI*(1+k/11),r=80+Math.random()*60;b.className='bit';b.setAttribute('aria-hidden','true');b.style.background=['#37b184','#7bdcae','#e9b95a','#ff9d8a'][k%4];box.append(b);
+    const m=move(b,[{transform:'scale(0)',opacity:1},{transform:`translate(${Math.cos(a)*r}px,${Math.sin(a)*r}px) rotate(${k*70}deg) scale(1.2)`,opacity:1,offset:.45},{transform:`translate(${Math.cos(a)*r*1.25}px,${Math.sin(a)*r+110}px) rotate(${k*160}deg) scale(.5)`,opacity:0}],{duration:1100,delay:380,easing:'cubic-bezier(.2,.8,.4,1)'});
+    m?m.onfinish=()=>b.remove():b.remove();
+  }
+}
+setInterval(()=>{if(!document.hidden)document.querySelectorAll('#pip .eye').forEach(e=>move(e,[{transform:'none'},{transform:'scaleY(.08)'},{transform:'none'}],{duration:190}))},3700);
+document.querySelectorAll('main').forEach(v=>{
+  v.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||still.matches)return;
+    const c=e.target.closest('.card');if(c){const r=c.getBoundingClientRect();c.style.transform=`perspective(700px) rotateX(${((e.clientY-r.top)/r.height-.5)*-9}deg) rotateY(${((e.clientX-r.left)/r.width-.5)*9}deg)`}});
+  v.addEventListener('pointerout',e=>{const c=e.target.closest('.card');if(c&&!c.contains(e.relatedTarget)){const was=c.style.transform;c.style.transform='';move(c,[{transform:was},{transform:'none'}],{duration:350})}});
+});
+addEventListener('pointermove',e=>{if(still.matches)return;const p=$('pip');if(!p)return;const r=p.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height*.55,l=Math.hypot(x,y)||1,k=Math.min(6,l/22);
+  document.querySelectorAll('#pip .pupil').forEach(o=>{o.style.transform=`translate(${x/l*k}px,${y/l*k}px)`})});
+// Buttons squash when used. A redraw may have replaced the one pressed, so look it up by id.
+document.addEventListener('click',e=>{const b=e.target.closest('button,.btn,nav a,summary,.card,figure');if(!b||b.id==='pip')return;const n=b.id?$(b.id):b;if(n)squash(n.closest('.weeks')?n.querySelector('i'):n)});
+const ease=()=>{root.classList.toggle('calm',still.matches);if(still.matches)document.getAnimations().forEach(a=>a.cancel());else idle()};
 
 const inWeeks=r=>r[1]>=S.from&&r[1]<=S.to;
 const okStar=n=>!S.star||(S.star==='neg'?n<3:S.star==='mix'?n===3:S.star==='pos'?n>3:n===+S.star);
@@ -204,7 +303,7 @@ function explore(){
   const top=Math.max(...W.map(w=>sum(w.stars))),per=W.slice(S.from,S.to+1),d=[0,1,2,3,4].map(k=>sum(per.map(w=>w.stars[k]))),n=sum(d);
   const base=R.filter(inWeeks),sets=[['Latest week',1],['4 weeks',4],['All '+W.length+' weeks',W.length]].filter(s=>s[1]<=W.length);
   $('presets').innerHTML=sets.map(([t,k])=>`<button type="button" id="p${k}" data-k="${k}" aria-pressed="${S.to===last&&S.from===last-k+1}">${t}</button>`).join('');
-  $('bars').innerHTML=W.map((w,i)=>`<button type="button" id="b${i}" data-i="${i}" class="${i>=S.from&&i<=S.to?'on':''}" aria-pressed="${i>=S.from&&i<=S.to}" aria-label="Week of ${dm(w.start)}: ${sum(w.stars)} reviews">${sum(w.stars)}<i style="height:${Math.round(sum(w.stars)/top*120)}px"></i><em>${(''+dm(w.start)).replace(' ','<br>')}</em></button>`).join('');
+  $('bars').innerHTML=W.map((w,i)=>`<button type="button" id="b${i}" data-i="${i}" class="${i>=S.from&&i<=S.to?'on':''}" aria-pressed="${i>=S.from&&i<=S.to}" aria-label="Week of ${dm(w.start)}: ${sum(w.stars)} reviews"><b>${sum(w.stars)}</b><i style="height:${Math.round(sum(w.stars)/top*120)}px"></i><em>${(''+dm(w.start)).replace(' ','<br>')}</em></button>`).join('');
   for(const e of $('bars').children){e.style.background='none'}
   $('xkpis').innerHTML=kpi(num(n),'Reviews',`${dm(W[S.from].start)} – ${dm(W[S.to].end,1)}`)+kpi(avg(d).toFixed(1)+'★','Average rating','All reviews')+kpi(pct(low(d)),'Gave 1–2★',num(d[0]+d[1])+' reviews')+kpi(num(base.length),'Detailed reviews',base.length?`Averaging ${avg(dist(base)).toFixed(1)}★`:'None');
   $('stars').innerHTML=[5,4,3,2,1].map(s=>`<div class="line"><span>${s} star${s>1?'s':''}</span><span class="bar"><i class="${s<3?'n':s===3?'m':'p'}" style="width:${d[s-1]/n*100}%"></i></span><span>${(d[s-1]/n*100).toFixed(1)}% (${num(d[s-1])})</span></div>`).join('');
@@ -236,9 +335,9 @@ function statics(){
   const ks=W.map((_,i)=>i).filter(i=>ready[i]).slice(-6),mx=Math.max(...T.flatMap((t,k)=>ks.map(i=>counts(i,k)/det[i].length)),.01);
   $('minis').innerHTML=T.map((t,k)=>`<div><h3 style="font-size:16px">${esc(t.name)}</h3><div class="mini">${ks.map(i=>{const s=counts(i,k)/det[i].length;return `<div title="${dm(W[i].start)}: ${counts(i,k)} reviews">${pct(s)}<i style="height:${Math.max(2,s/mx*50)}px"></i>${dm(W[i].start).replace(' ','<br>')}</div>`}).join('')}</div></div>`).join('');
 }
-const set=o=>{Object.assign(S,{show:20},o);sync();detail()};
-$('presets').onclick=e=>{const k=e.target.dataset.k;if(k){S.from=last-k+1;S.to=last;S.show=20;explore();$('p'+k).focus()}};
-$('bars').onclick=e=>{const b=e.target.closest('button');if(b){const i=b.dataset.i;S.from=S.to=+i;S.show=20;explore();$('b'+i).focus()}};
+const set=o=>{Object.assign(S,{show:20},o);sync();detail();document.querySelectorAll('#themes .bar i').forEach(c=>growRight(c));[...$('list').children].slice(0,8).forEach((e,k)=>popIn(e,k*40))};
+$('presets').onclick=e=>{const k=e.target.dataset.k;if(k){S.from=last-k+1;S.to=last;S.show=20;explore();enter($('v-explore'));$('p'+k).focus()}};
+$('bars').onclick=e=>{const b=e.target.closest('button');if(b){const i=b.dataset.i;S.from=S.to=+i;S.show=20;explore();$('xkpis').querySelectorAll('b').forEach(roll);document.querySelectorAll('#stars .bar i,#vers .bar i,#themes .bar i').forEach(c=>growRight(c));$('b'+i).focus()}};
 $('themes').onclick=e=>{const b=e.target.closest('button');if(b){const k=b.dataset.k;set({theme:S.theme===k?'':k});$('t'+k)&&$('t'+k).focus()}};
 $('q').oninput=e=>{S.q=e.target.value.trim();S.show=20;detail()};
 for(const [i,k] of [['f-theme','theme'],['f-star','star'],['f-ver','ver'],['sort','sort']])$(i).onchange=e=>set({[k]:e.target.value});
@@ -247,16 +346,17 @@ $('more').onclick=()=>{S.show+=20;detail()};
 $('csv').onclick=()=>{const a=picked().map(record),t=['Date,Stars,Theme,Version,Review',...a.map(r=>Object.values(r).map(cell).join(','))].join('\n'),say=m=>{$('csv').textContent=m;setTimeout(()=>$('csv').textContent='Copy as CSV',2500)};
   try{navigator.clipboard.writeText(t).then(()=>say(`Copied ${num(a.length)} reviews`),()=>say('Copying was blocked'))}catch{say('Copying was blocked')}};
 addEventListener('claude:export',e=>e.detail.setRows('#list',picked().map(record)));
-const root=document.documentElement,dark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+const dark=()=>root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
 const label=()=>{$('mode').textContent=dark()?'Light':'Dark';$('mode').setAttribute('aria-label',dark()?'Light mode':'Dark mode')};
 $('mode').onclick=()=>{root.dataset.theme=dark()?'light':'dark';label()};
 new MutationObserver(label).observe(root,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',label);
 function route(){const x=location.hash==='#explore';$('v-explore').hidden=!x;$('v-pulse').hidden=x;
   $('nav-pulse')[x?'removeAttribute':'setAttribute']('aria-current','page');$('nav-explore')[x?'setAttribute':'removeAttribute']('aria-current','page');if(x)rateChart()}
-addEventListener('hashchange',()=>{route();scrollTo(0,0)});
+addEventListener('hashchange',()=>{route();scrollTo(0,0);enter($(location.hash==='#explore'?'v-explore':'v-pulse'))});
+still.addEventListener('change',ease);
 let was=0;const ro=new ResizeObserver(()=>{const w=$('rate').clientWidth;if(w&&w!==was){was=w;rateChart()}});ro.observe($('rate'));
-function start(saved){if(saved&&saved.S)Object.assign(S,saved.S);statics();sync();pulse();explore();label();route()}
+function start(saved){if(saved&&saved.S)Object.assign(S,saved.S);statics();sync();pulse();explore();label();route();ease();enter($(location.hash==='#explore'?'v-explore':'v-pulse'))}
 const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>({S}));
 if(hot&&hot.ready)hot.ready(start);else start();
