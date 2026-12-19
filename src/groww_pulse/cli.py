@@ -1,6 +1,7 @@
 """Command-line entry point: `pulse <command>` (architecture §11).
 
-Commands not built yet exit with an error naming the phase that implements them.
+Commands that write are wrapped in `@writes`: one at a time (`data/.lock`), logged to
+`data/logs/runs.jsonl`, with disk and database errors reported as a failed run.
 """
 
 from __future__ import annotations
@@ -9,12 +10,14 @@ import json
 import logging
 import os
 import sqlite3
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import date, datetime
 from enum import StrEnum
+from functools import wraps
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, Any, NoReturn
 from zoneinfo import ZoneInfo
 
 import typer
@@ -34,15 +37,25 @@ from groww_pulse.analyze.discover import (
 from groww_pulse.analyze.evaluate import EvalError, load_labeled, run_eval
 from groww_pulse.analyze.rank import RankError
 from groww_pulse.analyze.reference import check_shares, load_reference
-from groww_pulse.compose.pipeline import ComposeError, ComposeReport, compose_week, parse_week
+from groww_pulse.analyze.weeks import IsoWeek
+from groww_pulse.compose.pipeline import (
+    ComposeError,
+    ComposeReport,
+    compose_week,
+    parse_week,
+    require_ingested,
+)
 from groww_pulse.compose.quotes import QuoteError
 from groww_pulse.config import ConfigError, Settings, load_mcp_config, load_settings
 from groww_pulse.ingest.base import IngestError
 from groww_pulse.ingest.pipeline import default_window, make_adapter, run_ingest
 from groww_pulse.llm.client import LLMClient, LLMError, Usage
+from groww_pulse.llm.prompts import CLASSIFY_VERSION, COMPOSE
+from groww_pulse.lock import LockBusy, run_lock
 from groww_pulse.privacy.audit import Finding, audit_database, audit_fixtures, audit_outputs
 from groww_pulse.publish.mcp_client import PublishError, Target
-from groww_pulse.publish.pipeline import PublishReport, publish_week
+from groww_pulse.publish.pipeline import PublishReport, check_config, publish_week
+from groww_pulse.runlog import Session, duration
 from groww_pulse.store.analysis import active_taxonomy, theme_counts
 from groww_pulse.store.db import DatabaseError, connect, connect_readonly, set_meta
 
@@ -126,9 +139,77 @@ def _settings(ctx: typer.Context, *, required: bool = True) -> Settings:
     return load_settings(path)
 
 
-def _fail(message: str) -> NoReturn:
+TRY_LATER = 3  # exit code: nothing is wrong, run the same command again later
+
+
+class Failed(typer.Exit):
+    """An exit that remembers its message, for the run log and the run summary."""
+
+    def __init__(self, message: str, code: int = 1) -> None:
+        super().__init__(code)
+        self.message = message
+
+
+def _fail(message: str, code: int = 1) -> NoReturn:
     typer.echo(f"Error: {message}", err=True)
-    raise typer.Exit(code=1)
+    raise Failed(message, code)
+
+
+def _logged(session: Session, name: str, call: Callable[[], Any]) -> Any:
+    """Run one stage, recording its outcome and time."""
+    stage = session.start(name)
+    began = time.monotonic()
+
+    def finish(status: str, error: str | None = None) -> None:
+        session.finish(stage, status, time.monotonic() - began, error)
+
+    try:
+        result = call()
+    except typer.Exit as exc:
+        finish("failed" if exc.exit_code else "ok", getattr(exc, "message", None))
+        raise
+    except (OSError, sqlite3.Error) as exc:  # OPS-04, OPS-06: disk full, locked database
+        reason = getattr(exc, "strerror", None) or str(exc) or type(exc).__name__
+        message = f"Couldn't read or write local files during {name}: {reason}. Safe to re-run."
+        finish("failed", message)
+        _fail(message)
+    except BaseException as exc:  # a bug or Ctrl+C: the type only, details may hold data
+        finish("crashed", type(exc).__name__)
+        raise
+    finish("ok")
+    return result
+
+
+def writes(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """For commands that write: take the lock and log the run. Nested calls share both."""
+
+    def decorate(fn: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(fn)
+        def wrapper(**kwargs: Any) -> Any:
+            obj = kwargs["ctx"].obj
+
+            def call() -> Any:
+                return fn(**kwargs)
+
+            if "session" in obj:  # called by `pulse run`
+                return _logged(obj["session"], name, call)
+            try:
+                data_dir = _settings(kwargs["ctx"]).paths.data_dir
+            except ConfigError as exc:
+                _fail(str(exc))
+            try:
+                with run_lock(data_dir / ".lock", name):
+                    obj["session"] = Session(data_dir / "logs" / "runs.jsonl")
+                    try:
+                        return _logged(obj["session"], name, call)
+                    finally:
+                        del obj["session"]
+            except LockBusy as exc:
+                _fail(str(exc), TRY_LATER)
+
+        return wrapper
+
+    return decorate
 
 
 def _load_env() -> None:
@@ -162,6 +243,16 @@ def _usage(usage: Usage) -> None:
     typer.echo(f"Claude usage: {usage.summary()}")
 
 
+def _note_llm(ctx: typer.Context, stage: str, llm: LLMClient, prompt_ver: str) -> None:
+    """Record a stage's model and token usage, for the run log and the week's manifest."""
+    session: Session = ctx.obj["session"]
+    usage = llm.usage.as_dict()
+    session.llm.append(
+        {"stage": stage, "model": llm.model, "prompt_ver": prompt_ver, **usage},
+    )
+    session.note(model=llm.model, **usage)
+
+
 AnalysisErrors = (
     ConfigError,
     DatabaseError,
@@ -177,6 +268,7 @@ AnalysisErrors = (
 
 
 @app.command()
+@writes("ingest")
 def ingest(
     ctx: typer.Context,
     since: DateOption = None,
@@ -208,6 +300,14 @@ def ingest(
     except (ConfigError, IngestError, DatabaseError) as exc:
         _fail(str(exc))
 
+    ctx.obj["session"].note(
+        read=stats.read,
+        inserted=stats.inserted,
+        updated=stats.updated,
+        unchanged=stats.unchanged,
+        redacted=stats.redacted,
+        skipped=sum(stats.skipped.values()),
+    )
     report = getattr(adapter, "report", None)
     if report is not None:
         typer.echo(
@@ -287,6 +387,7 @@ def _report(header: str, findings: list[Finding]) -> None:
 
 
 @app.command()
+@writes("classify")
 def classify(
     ctx: typer.Context,
     allow_large: Annotated[
@@ -297,7 +398,7 @@ def classify(
         bool,
         typer.Option("--no-wait", help="Submit a Message Batch and return without waiting."),
     ] = False,
-) -> None:
+) -> ClassifyStats:
     """Assign analysis-corpus reviews to the approved themes with Claude."""
     try:
         settings = _settings(ctx)
@@ -315,8 +416,17 @@ def classify(
                 set_meta(conn, "last_classify_usage", json.dumps(llm.usage.as_dict()))
     except AnalysisErrors as exc:
         _fail(str(exc))
+    _note_llm(ctx, "classify", llm, CLASSIFY_VERSION)
+    ctx.obj["session"].note(
+        taxonomy_ver=stats.taxonomy_ver,
+        sent=stats.pending,
+        classified=stats.classified,
+        assigned=stats.assigned,
+        batch_running=stats.still_running,
+    )
     _print_classify(stats)
     _usage(llm.usage)
+    return stats
 
 
 def _print_classify(stats: ClassifyStats) -> None:
@@ -362,6 +472,7 @@ def _print_classify(stats: ClassifyStats) -> None:
 
 
 @app.command()
+@writes("compose")
 def compose(ctx: typer.Context, week: WeekOption = None) -> None:
     """Rank themes, pick quotes, write and validate the weekly note."""
     try:
@@ -370,13 +481,29 @@ def compose(ctx: typer.Context, week: WeekOption = None) -> None:
         target = parse_week(week, today)
         llm = _llm(settings)
         with _database(settings) as conn:
-            report = compose_week(conn, llm, settings, week=target, today=today)
+            report = compose_week(
+                conn,
+                llm,
+                settings,
+                week=target,
+                today=today,
+                earlier_llm=ctx.obj["session"].llm,
+            )
     except AnalysisErrors as exc:
         _fail(str(exc))
+    _note_llm(ctx, "compose", llm, COMPOSE.version)
+    ctx.obj["session"].note(
+        week=report.week.label,
+        reviews=report.ranking.total_reviews,
+        analysed=report.ranking.corpus_reviews,
+        words=report.outcome.words,
+        attempts=report.outcome.attempts,
+        note=report.outcome.status,
+    )
     _print_compose(report)
     _usage(llm.usage)
     if report.outcome.status != "validated":
-        raise typer.Exit(code=1)
+        raise Failed("the note failed validation, so nothing can be published")
 
 
 def _print_compose(report: ComposeReport) -> None:
@@ -416,6 +543,7 @@ def _mcp_targets() -> dict[str, Target] | None:
 
 
 @app.command()
+@writes("publish")
 def publish(
     ctx: typer.Context,
     week: WeekOption = None,
@@ -443,6 +571,14 @@ def publish(
             )
     except AnalysisErrors as exc:
         _fail(str(exc))
+    if report.doc is not None and report.draft is not None:
+        ctx.obj["session"].note(
+            week=target.label,
+            doc_id=report.doc.doc_id,
+            doc=report.doc.action,
+            draft_id=report.draft.draft_id,
+            draft="kept" if report.draft.skipped else "created",
+        )
     _print_publish(report)
 
 
@@ -468,34 +604,145 @@ def _print_publish(report: PublishReport) -> None:
 
 
 @app.command()
+@writes("run")
 def run(
     ctx: typer.Context,
     week: WeekOption = None,
     until: Annotated[Stage | None, typer.Option("--until", help="Stop after this stage.")] = None,
     dry_run: DryRunOption = False,
+    recompose: Annotated[
+        bool,
+        typer.Option(
+            "--recompose", help="Write a new note even if the week already has a validated one."
+        ),
+    ] = False,
 ) -> None:
     """Run the whole pipeline for one week: ingest, classify, compose, publish."""
-    ctx.invoke(ingest, ctx=ctx, since=None, until=None, source=None)
-    if until == Stage.ingest:
-        return
+    session: Session = ctx.obj["session"]
+    began = time.monotonic()
+    label = week or ""
     try:
         settings = _settings(ctx)
-        today = _today(settings)
-        target = parse_week(week, today)
-    except AnalysisErrors as exc:
-        _fail(str(exc))
-    ctx.invoke(classify, ctx=ctx, allow_large=False, no_wait=False)
-    if until == Stage.classify:
-        return
-    ctx.invoke(compose, ctx=ctx, week=target.label)
-    if until == Stage.validate:
-        if dry_run:
-            typer.echo("Dry run: no MCP calls were made.")
-        return
+        target = parse_week(week, _today(settings))
+        label = target.label
+        outcome = _run_week(ctx, settings, target, until, dry_run, recompose)
+    except (*AnalysisErrors, typer.Exit) as exc:
+        message = exc.message if isinstance(exc, Failed) else str(exc)
+        if not isinstance(exc, typer.Exit):
+            typer.echo(f"Error: {message}", err=True)
+        failed = next((x.name for x in session.stages[1:] if x.status == "failed"), "start")
+        later = isinstance(exc, typer.Exit) and exc.exit_code == TRY_LATER
+        state = "not finished" if later else "FAILED"
+        summary = _summary(session, label, f"{state} at {failed}", time.monotonic() - began)
+        typer.echo(summary, err=True)
+        raise Failed(message, exc.exit_code if isinstance(exc, typer.Exit) else 1) from None
+    session.note(week=label, outcome=outcome)
+    typer.echo(_summary(session, label, outcome, time.monotonic() - began))
+
+
+def _run_week(
+    ctx: typer.Context,
+    settings: Settings,
+    target: IsoWeek,
+    until: Stage | None,
+    dry_run: bool,
+    recompose: bool,
+) -> str:
+    """The stages of `pulse run`. Returns what happened, for the summary line."""
+    publishing = until is None
+    if publishing:  # before ingest and any paid call
+        _load_env()
+        check_config(settings, load_mcp_config(ctx.obj["config_dir"] / "mcp.toml"))
+
+    reuse = False
+    if until in (None, Stage.validate) and not recompose:
+        status = _note_status(settings, target)
+        if status == "published":
+            typer.echo(
+                f"{target.label} is already published; nothing to do. "
+                "Use --recompose to write and publish a new note."
+            )
+            return "already published"
+        reuse = status == "validated"
+    if reuse:
+        # A finished note is never rewritten by a retry: the doc and draft stay the same text.
+        typer.echo(f"{target.label} already has a validated note; using it (--recompose to redo).")
+        if not publishing:
+            return "already validated"
+    else:
+        if until != Stage.ingest:
+            with _database(settings) as conn:
+                if active_taxonomy(conn) is None:
+                    _fail("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
+            _llm(settings)  # credentials and model, before a 90-second fetch
+        ctx.invoke(ingest, ctx=ctx, since=None, until=None, source=None)
+        _warn_clock(settings)
+        if until == Stage.ingest:
+            return "ingested"
+        with _database(settings) as conn:
+            require_ingested(conn, target)  # before any paid call
+        stats = ctx.invoke(classify, ctx=ctx, allow_large=False, no_wait=False)
+        if stats.still_running:  # CLS-08: never compose from half the classifications
+            _fail("Claude is still processing the batch. Run `pulse run` again later.", TRY_LATER)
+        if until == Stage.classify:
+            return "classified"
+        ctx.invoke(compose, ctx=ctx, week=target.label)
+        if not publishing:
+            if dry_run:
+                typer.echo("Dry run: no MCP calls were made.")
+            return "validated"
     ctx.invoke(publish, ctx=ctx, week=target.label, dry_run=dry_run, force_new_draft=False)
+    return "ready to publish (dry run)" if dry_run else "published"
+
+
+def _note_status(settings: Settings, week: IsoWeek) -> str | None:
+    """`validated` or `published` when the week has a complete note, else None."""
+    out = settings.paths.out_dir / week.label
+    try:
+        status = json.loads((out / "manifest.json").read_text(encoding="utf-8")).get("status")
+    except (FileNotFoundError, ValueError):
+        return None
+    complete = (out / "pulse.md").exists() and (out / "pulse.html").exists()
+    return status if complete and status in ("validated", "published") else None
+
+
+def _warn_clock(settings: Settings) -> None:
+    """RNK-09: stored reviews from the future mean this machine's clock is wrong."""
+    with _database(settings) as conn:
+        newest = conn.execute("SELECT MAX(review_date) FROM reviews").fetchone()[0]
+    today = _today(settings)
+    if newest and date.fromisoformat(newest) > today:
+        typer.echo(
+            f"Warning: the newest stored review is dated {newest}, after today ({today}). "
+            "Check this machine's clock; the week may be wrong.",
+            err=True,
+        )
+
+
+def _summary(session: Session, week: str, outcome: str, seconds: float) -> str:
+    """One line: what happened, how long each stage took, sizes and cost."""
+    stages = session.stages[1:]  # the first is `run` itself
+    counts: dict[str, Any] = {}
+    for stage in stages:
+        counts |= stage.counts
+    timing = ", ".join(f"{x.name} {duration(x.seconds)}" for x in stages)
+    parts = [f"Run summary: {week} {outcome} in {duration(seconds)}".replace("  ", " ")]
+    if timing:
+        parts[0] += f" ({timing})"
+    if "reviews" in counts:
+        parts.append(f"{counts['reviews']} reviews, {counts['analysed']} analysed")
+        parts.append(f"{counts['words']} words")
+    if session.llm:
+        costs = [entry["cost_usd"] for entry in session.llm]
+        known = None not in costs
+        parts.append(f"Claude ${sum(costs):.2f}" if known else "Claude cost unknown")
+    if "doc" in counts:
+        parts.append(f"doc {counts['doc']}, draft {counts['draft']}")
+    return "; ".join(parts)
 
 
 @themes_app.command("discover")
+@writes("themes discover")
 def themes_discover(
     ctx: typer.Context,
     sample_size: Annotated[
@@ -534,6 +781,7 @@ def themes_discover(
 
 
 @themes_app.command("approve")
+@writes("themes approve")
 def themes_approve(
     ctx: typer.Context,
     file: Annotated[

@@ -43,6 +43,7 @@ Pipeline: import reviews (last 8–12 weeks) → cluster into ≤5 themes → wr
 - Tests: `uv run pytest`
 - CLI: `uv run pulse --help`
 - Fetch real reviews: `uv run pulse ingest --source play_public` (public Play listing, about 90 s for 12 weeks)
+- Weekly run: `uv run pulse run` (`--until validate` publishes nothing); schedule with `scripts/schedule_weekly.ps1`
 - Privacy audit: `uv run pulse audit`
 - Regenerate test data: `uv run python scripts/make_synthetic_fixtures.py`
 - `uv add` can fail on Windows with "Access is denied" in `.venv`; edit `pyproject.toml`, then `uv lock` and `uv sync`.

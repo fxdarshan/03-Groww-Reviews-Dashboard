@@ -2,7 +2,7 @@
 
 > Built from [problem-statement.md](problem-statement.md) (what) and [architecture.md](architecture.md) (how). This file covers **in what order, and how we know each step is done**. If this plan and the architecture disagree, fix the architecture first, then this plan.
 
-**Status:** Draft v1 · **Last updated:** 2026-11-30 · **Scope:** Play Store reviews only (App Store deferred)
+**Status:** Draft v1 · **Last updated:** 2026-12-19 · **Scope:** Play Store reviews only (App Store deferred)
 
 ---
 
@@ -15,7 +15,7 @@
 | 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on Anthropic credentials and theme approval |
 | 3 | Rank, quotes, compose and validate | M3 | 4 days | Built and tested offline (2026-12-06); the real pulse waits on the Phase 2 real run (Anthropic credentials, theme approval, classify) |
 | 4 | Publish through MCP | M4 | 3 days | Built and tested offline against stub MCP servers (2026-12-13); the Render MCP server is live (2026-12-19); the real publish waits on the first validated real pulse |
-| 5 | Schedule and hardening | M5 | 2 days | Not started |
+| 5 | Schedule and hardening | M5 | 2 days | Built and tested offline (2026-12-19); needs the first real publish, then the schedule switched on and two Monday runs |
 | 6 | Later (optional) | — | — | Not planned for v1 |
 
 \* Effort assumes one developer working with Claude Code. These are planning estimates, not commitments: about 3 weeks of focused work for v1.
@@ -408,7 +408,7 @@ Tune the `compose` prompt and bump its version if not.
   - A re-compose keeps the week's doc and draft ids.
 - **Tests:** 28 in `tests/test_publish.py` against in-memory stub MCP servers built with the `mcp` SDK (PUB-01..12, the Gmail-failure re-run, custom mappings, and a scan for Google secrets), plus the CLI and an end-to-end `pulse run --dry-run`. The suite is at 288.
 - **Server chosen (2026-12-19, Decision 3):** this repo's `google-workspace-mcp/`, upgraded to v2 with `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and `create_gmail_draft` (Markdown becomes Docs headings and bold), and hosted on Render. `config/mcp.example.toml` maps all four operations to it. `[servers.x] bearer_token_env` names the `.env` variable holding the server's token (sent as `Authorization: Bearer`, https or localhost only), `timeout_seconds` (default 120) covers Render's cold start, and a 401 gets a "check the token" hint. Checked live against the server running locally in HTTP mode: the right token connects and finds every mapped tool; a wrong one is refused with the hint.
-- **Still to do (exit criteria):** (server v2 is live on Render with the new Google sign-in since 2026-12-19, checked with a read-only title search) put `PULSE_MCP_TOKEN` in `.env`, then one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
+- **Still to do (exit criteria):** (server v2 is live on Render with the new Google sign-in since 2026-12-19, checked with a read-only title search) `PULSE_MCP_TOKEN` is in `.env`; what's left is one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
 
 ### Exit criteria (M4)
 
@@ -436,6 +436,15 @@ Tune the `compose` prompt and bump its version if not.
    - a failed Gmail call
 4. **Observability:** add structured logs (counts, ids, timings, no text) and token usage and cost for each stage in the manifest. Print a one-line run summary at the end.
 5. **Docs:** finish the README runbook (setup, weekly operation, how to re-run a week, how to re-discover themes) and mark the milestones done in architecture §13.
+
+**Build result (2026-12-19).**
+- **`pulse run`:** checks settings, token, taxonomy and credentials before fetching or paying; never composes from a half-finished batch; does nothing for a published week; and publishes an already validated note unchanged (`--recompose` to rewrite). Details in architecture §11.
+- **Publishing** goes through this repo's Google Workspace MCP server on Render: `find_google_docs`, `create_google_doc`, `replace_google_doc_content` and `create_gmail_draft`. The pipeline is the MCP client and stays on this machine with its database.
+- **Lock (`lock.py`):** an operating-system lock on `data/.lock` for every writing command, released automatically on a crash. This replaces the 2-hour stale-lock rule.
+- **Observability (`runlog.py`):** `data/logs/runs.jsonl`, classify and compose usage in the manifest, and the `Run summary:` line.
+- **Schedule:** `scripts/schedule_weekly.ps1` (register, `-Preview`, `-Status`, `-Remove`) and `scripts/run_weekly.ps1`. **Not registered yet:** it would fail every Monday until the first real run works.
+- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 324.
+- **Still to do (exit criteria):** LLM credentials, theme approval, a real `draft_recipient`, the first real publish and its human check, then register the schedule and watch two Mondays.
 
 ### Exit criteria (M5)
 

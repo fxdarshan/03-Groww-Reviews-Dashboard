@@ -208,7 +208,7 @@
 | --- | --- | --- | --- | --- |
 | OPS-01 | The machine is asleep or off at Monday 09:00 IST | Task Scheduler "run as soon as possible after a missed start". A run always targets the last complete week, so any other missed weeks need a manual `--week` backfill. | scheduler, runbook | 5 |
 | OPS-02 | The weekly export wasn't dropped in time | ING-01 failure, plus a Sunday reminder | runbook | 5 |
-| OPS-03 | Two runs at once (the schedule plus a manual run) | A lock file (`data/.lock`) makes the second run exit with a message. Remove a stale lock after a timeout. **[gap]** | `cli.py` | 5 |
+| OPS-03 | Two runs at once (the schedule plus a manual run) | An operating-system lock on `data/.lock` makes the second run exit with a message (code 3). It is released when the process ends, so it can't go stale. **[gap]** | `lock.py` | 5 |
 | OPS-04 | The SQLite database is locked or busy | Set a busy timeout. If it still fails, report the run as failed. | `db.py` | 1 |
 | OPS-05 | A schema migration runs on an existing database | Back up `pulse.db` to `data/backups/` before each migration | `db.py` | 1 |
 | OPS-06 | The disk is full while writing `out/` or the database | Fail and keep the previous state. Never mark a partly written run as `validated`. | `cli.py` | 5 |
@@ -258,4 +258,4 @@ These **[gap]** cases needed a decision the first draft of `architecture.md` did
 | G11 | Model-written numbers | CMP-03 | No digits or `%` in model fields; every number comes from the renderer | 3 | §8.5, §8.6 |
 | G12 | Pre-flight before side effects | PUB-01 | Validate settings, tool mapping and PII lint before the first MCP call | 4 | §10.1 |
 | G13 | A duplicate doc after a lost response | PUB-07 | Search by exact title before create, where the server supports it | 4 | §10.1 |
-| G14 | Concurrent runs | OPS-03 | A lock file in `data/.lock` with a stale-lock timeout | 5 | §11 |
+| G14 | Concurrent runs | OPS-03 | An operating-system lock on `data/.lock`, released automatically when the process ends | 5 | §11 |

@@ -663,7 +663,10 @@ def test_cli_discover_approve_classify_show(tmp_path, monkeypatch):
 def test_cli_classify_without_credentials_fails_clearly(tmp_path, monkeypatch):
     config = tmp_path / "config"
     config.mkdir()
-    (config / "settings.toml").write_text("", encoding="utf-8")
+    data = (tmp_path / "data").as_posix()
+    (config / "settings.toml").write_text(
+        f'[paths]\ndata_dir = "{data}"\ndb_path = "{data}/pulse.db"\n', encoding="utf-8"
+    )
 
     def no_credentials(model):
         return LLMClient(

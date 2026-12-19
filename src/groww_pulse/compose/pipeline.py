@@ -68,6 +68,35 @@ def write_atomic(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def write_together(files: dict[Path, str]) -> None:
+    """Write every file or none: all content reaches the disk before any file is replaced.
+
+    A full disk fails while writing the `.partial` files, so the previous note, HTML and
+    manifest stay a matching set (OPS-06).
+    """
+    partial = {path: path.with_name(path.name + ".partial") for path in files}
+    try:
+        for path, tmp in partial.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(files[path], encoding="utf-8")
+    except OSError:
+        for tmp in partial.values():
+            tmp.unlink(missing_ok=True)
+        raise
+    for path, tmp in partial.items():
+        os.replace(tmp, path)
+
+
+def require_ingested(conn: sqlite3.Connection, week: IsoWeek) -> None:
+    """Refuse a week whose reviews aren't all stored yet."""
+    newest = conn.execute("SELECT MAX(review_date) FROM reviews").fetchone()[0]
+    if newest is None or date.fromisoformat(newest) < week.end - timedelta(days=1):
+        raise ComposeError(
+            f"The newest stored review is from {newest or 'never'}, so {week.label} isn't fully "
+            "ingested. Run `pulse ingest` first."
+        )
+
+
 def compose_week(
     conn: sqlite3.Connection,
     llm: LLMClient,
@@ -75,16 +104,13 @@ def compose_week(
     *,
     week: IsoWeek,
     today: date,
+    earlier_llm: list[dict[str, Any]] | None = None,
 ) -> ComposeReport:
+    """`earlier_llm`: usage of the stages before this one, recorded in the manifest."""
     taxonomy = active_taxonomy(conn)
     if taxonomy is None:
         raise ComposeError("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
-    newest = conn.execute("SELECT MAX(review_date) FROM reviews").fetchone()[0]
-    if newest is None or date.fromisoformat(newest) < week.end - timedelta(days=1):
-        raise ComposeError(
-            f"The newest stored review is from {newest or 'never'}, so {week.label} isn't fully "
-            "ingested. Run `pulse ingest` first."
-        )
+    require_ingested(conn, week)
 
     ranking = rank(
         conn,
@@ -100,6 +126,7 @@ def compose_week(
     run_id = f"{week.label}-{created:%Y%m%dT%H%M%S%fZ}"
     out_dir = settings.paths.out_dir / week.label
     manifest = _manifest(run_id, ranking, cset, outcome, llm, settings, created)
+    manifest["llm"] = [*(earlier_llm or []), *manifest["llm"]]
 
     # Keep the week's doc and draft ids across re-composes, so a re-run updates the same
     # doc and doesn't make a second draft (PUB-13).
@@ -113,21 +140,25 @@ def compose_week(
             {k: v for k, v in kept.items() if k in ("doc_id", "doc_url", "draft_id") and v}
         )
 
-    stale = out_dir / "pulse.md"
+    files: dict[Path, str] = {}
     if outcome.status == "validated":
         assert outcome.markdown is not None and outcome.html is not None
-        write_atomic(out_dir / "pulse.md", outcome.markdown)
-        write_atomic(out_dir / "pulse.html", outcome.html)
-        for leftover in ("pulse.failed.md", "draft.json"):
-            (out_dir / leftover).unlink(missing_ok=True)
+        files[out_dir / "pulse.md"] = outcome.markdown
+        files[out_dir / "pulse.html"] = outcome.html
+        leftovers = ("pulse.failed.md", "draft.json")
     else:
-        for path in (stale, out_dir / "pulse.html"):
-            path.unlink(missing_ok=True)
+        # Removed first: a failed week must not stay publishable, whatever fails next.
+        for name in ("pulse.md", "pulse.html"):
+            (out_dir / name).unlink(missing_ok=True)
         if outcome.markdown:
-            write_atomic(out_dir / "pulse.failed.md", outcome.markdown)
+            files[out_dir / "pulse.failed.md"] = outcome.markdown
         if outcome.draft is not None:
-            write_atomic(out_dir / "draft.json", outcome.draft.model_dump_json(indent=2))
-    write_atomic(out_dir / "manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
+            files[out_dir / "draft.json"] = outcome.draft.model_dump_json(indent=2)
+        leftovers = ()
+    files[out_dir / "manifest.json"] = json.dumps(manifest, indent=2, ensure_ascii=False)
+    write_together(files)
+    for name in leftovers:
+        (out_dir / name).unlink(missing_ok=True)
 
     with conn:
         conn.execute(

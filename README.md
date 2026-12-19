@@ -2,7 +2,7 @@
 
 Turns public Groww **Play Store** reviews into a one-page weekly pulse: the top 3 themes, 3 verbatim user quotes and 3 action ideas, in 250 words or fewer. The pulse goes to a **Google Doc**, with a **Gmail draft** pointing to it, both created through MCP servers.
 
-> **Status:** Phases 0 and 1 are done, and Phase 2 (themes and classification) is built. `pulse ingest` downloads the public Groww reviews, `pulse audit` checks them for PII, and `pulse themes` / `pulse classify` theme them with Claude. The other commands print "not implemented yet" until their phase lands. See the [implementation plan](Docs/implementation-plan.md).
+> **Status:** Phases 0 to 5 are built and tested offline, and the Google Workspace MCP server is live on Render. Still to do: the first real run (needs LLM credentials and approved themes), then two scheduled Mondays. See the [implementation plan](Docs/implementation-plan.md).
 
 ## Docs
 
@@ -40,7 +40,7 @@ Then create your local config (these copies are git-ignored):
 | `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
 | `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with Claude and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
 | `pulse publish [--week 2026-W48] [--dry-run] [--force-new-draft]` | Create or update the week's Google Doc, then a Gmail draft linking to it, through the MCP servers in `config/mcp.toml`. Draft only. `--dry-run` runs the pre-flight checks without MCP calls | 4 ✅ |
-| `pulse run [--until ingest\|classify\|validate] [--dry-run]` | Ingest, classify, compose and publish one week | 4 ✅ |
+| `pulse run [--week] [--until ingest\|classify\|validate] [--dry-run] [--recompose]` | Ingest, classify, compose and publish one week, with a one-line summary | 5 ✅ |
 
 Run any of them with `uv run pulse ...`. Global options: `--config-dir` (default `config`) and `-v` for progress logs.
 
@@ -104,6 +104,40 @@ uv run pulse publish --week 2026-W48             # doc, then draft; ids go to ma
 Re-running updates the same doc and keeps the existing draft (use `--force-new-draft` for a new one). If the Gmail step fails, the doc id is already saved, so a re-run only creates the draft. Publishing refuses a week whose last compose failed, and refuses any mapped tool whose name contains "send".
 
 **Mode A (agent-assisted, for demos):** run `uv run pulse run --until validate`, then ask Claude Code (or Claude Desktop) with its own Google Docs and Gmail connectors to create a doc titled `Groww Review Pulse — <week>` from `out/<week>/pulse.md` **unchanged**, and a Gmail draft (not a sent email) to your alias with the note and the doc link. If the connector can read the doc back, compare it with the file (PUB-15).
+
+### Weekly operation (Phase 5)
+
+`pulse run` does the whole week: fetch, classify, write, validate, then create the Google Doc and the Gmail draft through the MCP server on Render. It never sends email.
+
+**Before scheduling it,** publish one week by hand, and read the first 2 or 3 notes before they go out:
+
+```
+uv run pulse run --until validate    # writes out/<week>/pulse.md; publishes nothing
+uv run pulse run                     # publishes that same note
+```
+
+**Schedule it** (Windows, Monday 09:00 IST):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\schedule_weekly.ps1 -Preview
+powershell -ExecutionPolicy Bypass -File scripts\schedule_weekly.ps1
+```
+
+The task runs while you are signed in to Windows. If the PC was off or asleep, it starts as soon as it can. `-Status` shows the last and next run, and `-Remove` deletes the task. On Linux or macOS, use cron in the IST time zone: `0 9 * * 1 cd <repo> && uv run --locked pulse run >> data/logs/weekly.log 2>&1`.
+
+**Every Monday:** open the Gmail draft, read it, and send it yourself if it's right. If there's no draft, look at the last lines of `data/logs/weekly-<date>.log`.
+
+| Situation | What to do |
+| --- | --- |
+| A run failed | Fix what the message says and run `uv run pulse run` again. Re-running is safe: a validated note is reused, and the same doc is updated. |
+| Exit code 3 | Another command is running, or Claude is still processing a batch. Run it again later; the scheduled script retries hourly, three attempts in all. |
+| The PC missed a whole week | `uv run pulse run --week 2026-W48` (within the last 12 weeks) |
+| The note isn't good enough | `uv run pulse run --week 2026-W48 --recompose` writes a new one and updates the same doc. An existing draft keeps the old text; use `pulse publish --week 2026-W48 --force-new-draft` for a new one. |
+| More than 20% unassigned, or a new topic | `pulse themes discover`, edit, `pulse themes approve`, then `pulse classify` |
+| `source = "file"` | Put the export in `data/imports/play/` every Sunday; a calendar reminder helps. `play_public` needs nothing. |
+| MCP error `AUTH_REQUIRED` | The Google sign-in on Render expired: see `google-workspace-mcp/README.md` §12.5 |
+
+`data/logs/runs.jsonl` has one JSON line per stage event: status, seconds, counts, ids, tokens and cost, never review text.
 
 ## Development
 

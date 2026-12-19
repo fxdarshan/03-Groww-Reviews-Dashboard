@@ -62,13 +62,28 @@ def doc_title(week: str) -> str:
     return f"{TITLE_PREFIX} — {week}"
 
 
-def preflight(settings: Settings, mcp: McpConfig, week: str) -> PublishPlan:
-    """Everything that can fail without side effects, checked before any MCP call."""
+def check_config(settings: Settings, mcp: McpConfig) -> None:
+    """The settings publishing needs. `pulse run` checks them before paying for LLM calls."""
     if settings.publish is None:
         raise PublishError(
             "No [publish] section in config/settings.toml. Set draft_recipient (see "
             "config/settings.example.toml)."
         )
+    used = {b.server for b in mcp.tools.values()}
+    for name in sorted(used):
+        bearer_token(name, mcp.servers[name])  # a missing token fails here, before any call
+
+    uses_folder = any("$folder_id" in b.args.values() for b in mcp.tools.values())
+    if uses_folder and not settings.publish.drive_folder_id:
+        raise PublishError(
+            "config/mcp.toml passes $folder_id but [publish] drive_folder_id isn't set."
+        )
+
+
+def preflight(settings: Settings, mcp: McpConfig, week: str) -> PublishPlan:
+    """Everything that can fail without side effects, checked before any MCP call."""
+    check_config(settings, mcp)
+    assert settings.publish is not None
     out_dir = settings.paths.out_dir / week
     manifest_path = out_dir / "manifest.json"
     if not manifest_path.exists():
@@ -84,16 +99,6 @@ def preflight(settings: Settings, mcp: McpConfig, week: str) -> PublishPlan:
         raise PublishError(f"{md_path} or {html_path.name} is missing; re-run `pulse compose`.")
     markdown = md_path.read_text(encoding="utf-8")
     html = html_path.read_text(encoding="utf-8")
-
-    used = {b.server for b in mcp.tools.values()}
-    for name in sorted(used):
-        bearer_token(name, mcp.servers[name])  # a missing token fails here, before any call
-
-    uses_folder = any("$folder_id" in b.args.values() for b in mcp.tools.values())
-    if uses_folder and not settings.publish.drive_folder_id:
-        raise PublishError(
-            "config/mcp.toml passes $folder_id but [publish] drive_folder_id isn't set."
-        )
 
     # The doc link is added to the email by code from the server's reply; the lint covers
     # everything else in the doc and in both email parts. (URLs count as PII in review

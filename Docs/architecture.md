@@ -530,18 +530,34 @@ pulse classify [--allow-large] [--no-wait]
 pulse eval     classify [--file tests/eval/classify_labeled.csv]
 pulse compose  [--week 2026-W48]
 pulse publish  --week 2026-W48 [--dry-run] [--force-new-draft]
-pulse run      [--week 2026-W48] [--until ingest|classify|validate] [--dry-run]
+pulse run      [--week 2026-W48] [--until ingest|classify|validate] [--dry-run] [--recompose]
 ```
 
 Without `--week`, commands use the last complete ISO week in `Asia/Kolkata`.
 
 ### Schedule
 
-Every **Monday at 09:00 IST** for the previous week, using Windows Task Scheduler, cron or a Claude Code scheduled task.
+Every **Monday at 09:00 IST** for the previous week. On Windows, `scripts/schedule_weekly.ps1` registers a Task Scheduler task that calls `scripts/run_weekly.ps1`; a missed start runs as soon as the PC is available. Elsewhere, use cron (README).
+
+The pipeline runs on this machine, next to its database. Only the Google Workspace MCP server is hosted (Render), and `pulse publish` connects to it as an MCP client.
+
+### What `pulse run` does, in order
+
+1. Checks everything that could fail later, before fetching or paying for anything: publish settings, MCP mapping, bearer token, approved taxonomy, Claude credentials.
+2. Looks at the week's note. Already published: stops, nothing to do. Already validated (a person checked it, or publishing failed last time): publishes that note unchanged. `--recompose` writes a new one instead.
+3. Ingest, then refuses to go on if the week isn't fully stored. Warns if a stored review is dated in the future (RNK-09).
+4. Classify. If a Message Batch is still processing, stops with exit code 3 instead of composing from partial data.
+5. Compose and validate, then publish.
+
+It ends with one `Run summary:` line: outcome, time per stage, review counts, words, Claude cost, doc and draft actions. Exit codes: 0 done, 1 failed, 3 try again later (lock held, or batch still processing).
+
+### Run log
+
+Every writing command appends JSON lines to `data/logs/runs.jsonl`: start and end of each stage with status, seconds, counts, ids, token usage and cost. Never review text; error messages are PII-scrubbed first.
 
 ### Concurrency (G14)
 
-Every command that writes takes a lock file (`data/.lock`) holding its process id and start time. A second run exits straight away with a message. A lock older than 2 hours whose process no longer exists is treated as stale and removed.
+Every command that writes takes an operating-system lock on `data/.lock` (`lock.py`). A second command exits straight away with code 3 and names the running one. The system releases the lock when the process ends, even after a crash, so there are no stale locks to detect. The file stays behind with the last holder's process id, command and start time; its presence means nothing by itself.
 
 ### Run manifest (`out/<week>/manifest.json`, also stored in `runs.manifest`)
 
@@ -554,7 +570,8 @@ Every command that writes takes a lock file (`data/.lock`) holding its process i
   "top_themes": ["...", "...", "..."],
   "quote_review_keys": ["...", "...", "..."],
   "word_count": 0,
-  "llm": [{ "stage": "compose", "model": "claude-opus-5-5", "prompt_ver": "compose-v1",
+  "llm": [{ "stage": "classify", "...": "usage and cost, when pulse run did both" },
+          { "stage": "compose", "model": "claude-opus-5-5", "prompt_ver": "compose-v1",
             "input_tokens": 0, "output_tokens": 0 }],
   "publish": { "doc_id": null, "doc_url": null, "draft_id": null },
   "status": "validated"
@@ -573,8 +590,9 @@ Every command that writes takes a lock file (`data/.lock`) holding its process i
 | LLM rate limit or 5xx | SDK retries, then the stage retries. Batches are resumable by batch id. |
 | LLM refusal | Server-side fallback. If it still fails, those reviews stay unassigned. |
 | Validation fails after retries | Status `failed`, nothing published, note saved to `out/` for review. |
-| Docs MCP call fails | Stop. No draft without a doc link. A re-run is safe. |
-| Gmail MCP call fails | The doc is already saved in the manifest. A re-run creates only the draft. |
+| Docs MCP call fails | Stop. No draft without a doc link. A re-run publishes the same validated note. |
+| Gmail MCP call fails | The doc is already saved in the manifest. A re-run keeps that doc and adds the draft. |
+| Disk full or database locked | Fail with the reason. The note, HTML and manifest are replaced together or not at all (OPS-06). |
 
 ---
 
