@@ -467,7 +467,7 @@ Tune the `compose` prompt and bump its version if not.
 **Build result (2026-12-19).** Three of the four items below are built, with 13 tests in `tests/test_phase6.py`.
 
 - **Dashboard (`pulse dashboard`):** writes `out/dashboard.html`, one page with weekly volume, ratings, theme shares and 1–2★ share by app version. It opens the database read-only, loads nothing from the network and holds no review text. `pulse run` refreshes it after publishing, and a dashboard error never fails the run. Weeks that aren't fully classified are gaps, not zeros.
-- **Living index doc (`pulse index`):** one Google Doc linking to every published week, rebuilt from the database each time. Off by default; `[publish] index_doc = true` updates it after every publish. Needs the MCP server's `[text](https://...)` link support, added the same day. **Not yet created for real.**
+- **Living index doc (`pulse index`):** one Google Doc linking to every published week, rebuilt from the database each time. Off by default; `[publish] index_doc = true` updates it after every publish. Needs the MCP server's `[text](https://...)` link support, added the same day. **Created for real on 2026-12-19**; a second run updated the same doc.
 - **Taxonomy refresh (`pulse themes refresh`):** samples reviews again, proposes themes and compares them with the approved ones by where the reviews sit today (matches, new, missing, split). It changes nothing until `pulse themes approve`. Groq samples 60 reviews so the request fits its free plan; `pulse themes discover` now works on Groq too. **Not yet run against the real API.**
 - **App Store reviews:** not built. The brief puts them out of scope for now (Decision 7).
 
