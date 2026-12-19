@@ -438,3 +438,15 @@ def test_OPS_01_schedule_script_describes_monday_0900_ist():
 def test_example_settings_need_no_weekly_export():
     example = tomllib.loads((ROOT / "config/settings.example.toml").read_text(encoding="utf-8"))
     assert example["ingest"]["source"] == "play_public"
+
+
+def test_piped_windows_output_never_crashes_on_symbols():
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    code = (
+        "import typer, groww_pulse.cli as c\n"
+        "c.app.command('symbols')(lambda: typer.echo('\\u25b27 pts'))\n"
+        "c.app(['symbols'])"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == b"?7 pts"

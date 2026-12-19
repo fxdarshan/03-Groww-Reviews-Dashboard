@@ -1,6 +1,6 @@
 """Write the weekly note with Claude, validate it, and retry with specific errors (§8.5-§8.6).
 
-One `compose-v1` call at effort `high` returns summaries, quote excerpts and actions as
+One `compose-v2` call at effort `high` returns summaries, quote excerpts and actions as
 structured output. Code checks the reply and renders the page. A failed check goes back
 to the model with the exact errors, up to `MAX_RETRIES` times; after that the run is
 `failed` and nothing can be published (CMP-01, CMP-08, CMP-09).
@@ -68,6 +68,15 @@ def compose_user(ranking: Ranking, cset: CandidateSet) -> str:
                 ensure_ascii=False,
             )
         )
+    if cset.samples:
+        lines += ["", "What a spread of reviews in each theme says (context only, never quote):"]
+        lines += [
+            json.dumps(
+                {"theme_id": tid, "sample": {i: t for i, t in enumerate(texts, 1)}},
+                ensure_ascii=False,
+            )
+            for tid, texts in cset.samples.items()
+        ]
     lines += ["", "Quote candidates:"]
     for c in cset.candidates:
         lines.append(

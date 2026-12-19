@@ -45,6 +45,7 @@ from groww_pulse.compose.validate import (
     check_draft,
     check_rendered,
     find_span,
+    finish_sentence,
 )
 from groww_pulse.config import AnalysisSettings, Theme
 from groww_pulse.llm.client import Refused, Truncated
@@ -709,6 +710,63 @@ def test_compose_prompt_marks_review_text_as_data(db, world):
     r = ranked(db)
     user = compose_user(r, select_candidates(db, r, ANALYSIS))
     assert '"id": "q1"' in user and "Top themes" in user
+
+
+def test_compose_prompt_has_a_short_sample_of_every_top_theme(db, world):
+    r = ranked(db)
+    cset = select_candidates(db, r, ANALYSIS)
+    assert list(cset.samples) == [s.theme_id for s in r.top]
+    assert all(0 < len(texts) <= 18 for texts in cset.samples.values())
+    assert all(len(t) <= 101 for texts in cset.samples.values() for t in texts)
+    assert compose_user(r, cset).count('"sample": {"1":') == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "excerpt", "expected"),
+    [
+        (
+            "Every time I call I get the same reply. Bad.",
+            "Every time I call I get",
+            "Every time I call I get the same reply.",
+        ),
+        (
+            "1. Poor help: I wait hours for a reply",
+            "1. Poor help: I wait hours",
+            "Poor help: I wait hours for a reply",
+        ),
+        (
+            "I like the app a lot. Charts are slow.",
+            "I like the app a lot.",
+            "I like the app a lot.",
+        ),
+        (
+            "My order is stuck since [redacted] day.",
+            "My order is stuck since",
+            "My order is stuck since",
+        ),
+        ("It is slow " + "and slow " * 20, "It is slow and slow and", "It is slow and slow and"),
+    ],
+)
+def test_QTE_17_quotes_run_to_the_end_of_the_sentence_when_it_fits(text, excerpt, expected):
+    start = text.index(excerpt)
+    start, end = finish_sentence(text, start, start + len(excerpt))
+    assert text[start:end] == expected
+
+
+def test_CMP_11_a_point_only_one_review_supports_fails(db, world):
+    r = ranked(db)
+    cset = select_candidates(db, r, ANALYSIS)
+    draft = auto_compose(compose_user(r, cset))
+    assert check_draft(draft, r, cset, TODAY).errors == []
+    stray = draft.model_copy(deep=True)
+    stray.actions[0].solves = "wrong exchange"
+    assert "'solves' must be copied" in check_draft(stray, r, cset, TODAY).errors[0]
+    draft.themes[0].points[0].sample_ids = [1, 1, 99]  # repeats and unknown ids don't count
+    draft.themes[1].points = []
+    draft.actions = [a for a in draft.actions if a.theme_id != draft.themes[1].theme_id]
+    errors = [e for e in check_draft(draft, r, cset, TODAY).errors if "theme " in e[:6]]
+    assert len(errors) == 2 and all("CMP-11" in e for e in errors)
+    assert "only 1 sample review(s)" in errors[0]
 
 
 # --- the week pipeline -----------------------------------------------------------------------

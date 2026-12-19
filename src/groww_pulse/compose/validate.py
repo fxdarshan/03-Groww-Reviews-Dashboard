@@ -26,6 +26,7 @@ EXCERPT_WORDS = (6, 25)
 SUMMARY_WORDS = 15
 ACTION_WORDS = 18
 MAX_ACCUSATIONS = 1
+MIN_SUPPORT = 2  # different sample reviews behind each point; the prompt asks for 3
 
 # Straight and typographic quotes and apostrophes match each other (QTE-05).
 _QUOTE_MAP = str.maketrans(
@@ -44,14 +45,24 @@ _QUOTE_MAP = str.maketrans(
     }
 )
 _DIGIT_OR_PERCENT = re.compile(r"[\d%٪]")
+_LIST_NUMBER = re.compile(r"\d{1,2}[.)]\s+")
+_SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)|(?=\n)")
 _TRIM = " \t\n\"'“”‘’…."
 
 
 # --- the structured reply --------------------------------------------------------------------
 
 
+class DraftPoint(BaseModel):
+    """One thing a summary says, with the sample reviews that say it (CMP-11)."""
+
+    point: str
+    sample_ids: list[int]
+
+
 class DraftTheme(BaseModel):
     theme_id: str
+    points: list[DraftPoint] = Field(default_factory=list)  # before summary, so it leads
     summary: str
 
 
@@ -61,6 +72,7 @@ class DraftQuote(BaseModel):
 
 
 class DraftAction(BaseModel):
+    solves: str = ""  # the point it addresses, copied from that theme's points
     title: str
     rationale: str
     theme_id: str
@@ -118,6 +130,22 @@ def find_span(text: str, excerpt: str) -> tuple[int, int] | None:
 # --- model-text checks -----------------------------------------------------------------------
 
 
+def finish_sentence(text: str, start: int, end: int) -> tuple[int, int]:
+    """Drop a leading list number and run on to the sentence's end if it fits (QTE-17).
+
+    Only the ends of the span move, so the quote is still an exact copy of the review.
+    """
+    if number := _LIST_NUMBER.match(text, start, end):
+        start = number.end()
+    if _SENTENCE_END.search(text[end - 1 : end + 1]):
+        return start, end
+    stop = _SENTENCE_END.search(text, end)
+    longer = text[start : stop.end() if stop else len(text)].rstrip()
+    if word_count(longer) > EXCERPT_WORDS[1] or REDACTED in longer:
+        return start, end
+    return start, start + len(longer)
+
+
 def model_text_errors(field: str, text: str) -> list[str]:
     errors = []
     if not text.strip():
@@ -146,6 +174,39 @@ class DraftCheck:
     note: Note | None
 
 
+def _unsupported(draft: NoteDraft, cset: CandidateSet) -> list[str]:
+    """Every point behind a summary needs several reviews, not one odd case (CMP-11)."""
+    errors = []
+    for theme in draft.themes:
+        size = len(cset.samples.get(theme.theme_id, []))
+        need = min(MIN_SUPPORT, size)
+        if not need:
+            continue
+        if not theme.points:
+            errors.append(f"theme {theme.theme_id}: list the points behind the summary (CMP-11).")
+        for i, point in enumerate(theme.points, 1):
+            cited = {n for n in point.sample_ids if 1 <= n <= size}
+            if len(cited) < need:
+                errors.append(
+                    f"theme {theme.theme_id}, point {i}: only {len(cited)} sample review(s) "
+                    f"support it and {need} are needed. Drop it from the points, the summary "
+                    "and the actions, and use something more common (CMP-11)."
+                )
+    return errors
+
+
+def _ungrounded_actions(draft: NoteDraft, cset: CandidateSet) -> list[str]:
+    """Each action must answer a point its theme lists, so it can't chase an odd case."""
+    points = {t.theme_id: {p.point.strip().lower() for p in t.points} for t in draft.themes}
+    return [
+        f"action {i}: 'solves' must be copied exactly from one of the points of theme "
+        f"{action.theme_id}, and the title and rationale must be about that point (CMP-11)."
+        for i, action in enumerate(draft.actions, 1)
+        if cset.samples.get(action.theme_id)
+        and action.solves.strip().lower() not in points.get(action.theme_id, set())
+    ]
+
+
 def check_draft(
     draft: NoteDraft, ranking: Ranking, cset: CandidateSet, generated: date
 ) -> DraftCheck:
@@ -161,6 +222,7 @@ def check_draft(
             f"got {', '.join(ids)}."
         )
     summaries = {t.theme_id: t.summary for t in draft.themes}
+    errors += _unsupported(draft, cset) + _ungrounded_actions(draft, cset)
     for i, theme in enumerate(draft.themes, 1):
         field = f"themes[{i}] ({theme.theme_id}) summary"
         errors += model_text_errors(field, theme.summary)
@@ -212,6 +274,7 @@ def check_draft(
                 "and punctuation (QTE-03, QTE-04)."
             )
             continue
+        span = finish_sentence(text, *span)
         line = QuoteLine(
             candidate.review_key,
             candidate.theme_id,

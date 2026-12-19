@@ -44,7 +44,7 @@ These come from architecture §15. Each one has a phase that can't start, or can
 | 3 | Which Google Docs and Gmail MCP servers, Mode A or B | Phase 4 | **Settled 2026-12-19:** this repo's `google-workspace-mcp` (v2) hosted on Render, Mode B (`pulse publish`); Mode A stays available for demos |
 | 4 | One doc per week or one living doc | Phase 4 | One doc per week |
 | 5 | Draft recipient alias | Phase 4 | Personal alias in `settings.toml`, not committed if personal |
-| 8 | LLM provider | First real run | **Settled 2026-12-19:** Groq `openai/gpt-oss-120b` on the free plan, capped at 100,000 tokens a day; Claude stays as an option |
+| 8 | LLM provider | First real run | **Settled 2026-12-19:** Groq `openai/gpt-oss-120b` on the free plan, capped at 180,000 tokens a day; Claude stays as an option |
 | 7 | When to add App Store reviews | After Phase 5 | Deferred |
 
 Phase 1 can start on **synthetic fixtures** before Decision 1 is settled. Only its exit criteria need real data.
@@ -316,7 +316,7 @@ The template must leave room under 250 words. These budgets are enforced by the 
    - **Name filter:** honorific and "named" patterns, plus capitalised-word pairs that aren't on an allowlist of product and domain terms (Groww, Mutual Fund, Customer Support, F&O, SIP, IPO, Zerodha and others; kept in code and extended as needed). A hit excludes the review (QTE-11, PII-05).
    - Order: specific, detailed reviews first (ones that name a feature, flow or problem), and generic praise under 15 words last. At most one accusation-style review per pulse ("fraud", "scam", "rigged", "manipulate", "stole", "cheat", "loot"). The set spans ratings where possible, with at least one non-1★ candidate if the theme has one (QTE-02).
    - Relaxation order when fewer than 3 qualify (QTE-01): allow redacted text, then widen to 4 weeks. Still fewer than 3 means the run fails.
-3. **Composition** (`compose/note.py`, prompt `compose-v1`): effort `high`, structured output of 3 themes (`theme_id`, `summary`), 3 quotes (candidate `id` plus `excerpt`) and 3 actions (`title`, `rationale`, `theme_id`). The theme's name on the page comes from the taxonomy, so the model writes no headline.
+3. **Composition** (`compose/note.py`, prompt `compose-v2`): effort `high`, structured output of 3 themes (`theme_id`, `summary`), 3 quotes (candidate `id` plus `excerpt`) and 3 actions (`title`, `rationale`, `theme_id`). The theme's name on the page comes from the taxonomy, so the model writes no headline.
    - The prompt gets the stats table, the candidates as JSON lines with short ids (`q1…q24`, mapped back in code, as in Phase 2), the audiences, and the word budgets above. Review text is marked as data, never instructions.
    - Refusals and cut-off replies are handled as in CLS-05 and CLS-06 (CMP-08).
 4. **Renderer** (`compose/render.py`): code fills the fixed template from architecture §9 and writes `pulse.md` and `pulse.html`.
@@ -444,9 +444,15 @@ Tune the `compose` prompt and bump its version if not.
 - **Lock (`lock.py`):** an operating-system lock on `data/.lock` for every writing command, released automatically on a crash. This replaces the 2-hour stale-lock rule.
 - **Observability (`runlog.py`):** `data/logs/runs.jsonl`, classify and compose usage in the manifest, and the `Run summary:` line.
 - **Schedule:** `scripts/schedule_weekly.ps1` (register, `-Preview`, `-Status`, `-Remove`) and `scripts/run_weekly.ps1`. **Not registered yet:** it would fail every Monday until the first real run works.
-- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 354 with the Groq tests.
-- **Groq (2026-12-19):** free-plan client with a daily token budget, pacing from the rate-limit headers, and classification that saves each request and resumes after a limit (architecture §8.7). Estimated use: about 50,000 tokens for the first pulse, 10,000 to 25,000 for a normal week. Covered by `tests/test_groq.py`; **not yet run against the real API**.
-- **Still to do (exit criteria):** a Groq key, `pulse eval classify` at 85% or better on Groq, theme approval, a real `draft_recipient`, the first real publish and its human check, then register the schedule and watch two Mondays.
+- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 364 with the Groq tests.
+- **Groq (2026-12-19):** free-plan client with a daily token budget, pacing from the rate-limit headers, and classification that saves each request and resumes after a limit (architecture §8.7). Covered by `tests/test_groq.py`.
+- **First real run (2026-12-19), nothing published:**
+  - `pulse eval classify` on Groq: **99%** (112 of 113 synthetic labelled reviews; target 85%).
+  - 2026-W50 composed and validated: 831 reviews, 108 analysed, 167 words, audit clean.
+  - Tokens: about 55,000 to classify 542 reviews, then 7,500 to 23,000 to write a note. Expect 20,000 to 35,000 in a normal week.
+  - `pulse themes check` flags three rows against the 12-week reference (which used a keyword proxy): `ease_of_use` 29% (reference 14%), `money_account` 12% (24%), unassigned 8% (14%). Reading the W50 reviews showed some short generic praise counted as `ease_of_use`, so that share is probably a little high. Open: tighten that rule in a taxonomy v2.
+  - Fixed on the way: a crash when Windows output is piped, empty replies caused by reasoning using the whole output allowance, summaries built on one unusual review (CMP-11), and quotes cut mid-sentence (QTE-17).
+- **Still to do (exit criteria):** a real `draft_recipient`, the human check of the first note, its publish, then register the schedule and watch two Mondays.
 
 ### Exit criteria (M5)
 

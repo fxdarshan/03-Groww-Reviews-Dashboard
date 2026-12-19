@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from groww_pulse.analyze.corpus import is_eligible, word_count
@@ -21,6 +21,7 @@ from groww_pulse.privacy.scrub import name_hits
 
 PER_THEME = 8
 MIN_CANDIDATES = 3
+SAMPLE_SIZE, SAMPLE_CHARS = 18, 100  # per theme, so summaries describe the pattern
 MIN_CHARS, MAX_CHARS = 40, 500
 GENERIC_PRAISE_WORDS = 15  # 5-star reviews shorter than this say little
 NEAR_DUPLICATE = 0.6  # 3-word-shingle Jaccard
@@ -87,6 +88,7 @@ class Candidate:
 class CandidateSet:
     candidates: list[Candidate]
     relaxed: list[str]  # relaxation steps used, in order (QTE-01)
+    samples: dict[str, list[str]] = field(default_factory=dict)  # context for summaries
 
     def by_id(self) -> dict[str, Candidate]:
         return {c.short_id: c for c in self.candidates}
@@ -182,6 +184,25 @@ def _spread(pool: list[_Pool], limit: int) -> list[_Pool]:
     return picked
 
 
+def theme_samples(
+    conn: sqlite3.Connection, ranking: Ranking, analysis: AnalysisSettings
+) -> dict[str, list[str]]:
+    """The openings of reviews spread evenly over the window, for each top theme.
+
+    Quote candidates are picked for being specific, so on their own they make one
+    reviewer's odd problem look like the theme. These are context only, never quoted.
+    """
+    top = [s.theme_id for s in ranking.top]
+    pool = _pool(conn, ranking.taxonomy_ver, ranking.window, top, analysis)
+    out: dict[str, list[str]] = {}
+    for tid in top:
+        texts = [p.text for p in pool if p.theme_id == tid]
+        step = max(1.0, len(texts) / SAMPLE_SIZE)
+        picked = [texts[int(i * step)] for i in range(min(SAMPLE_SIZE, len(texts)))]
+        out[tid] = [t if len(t) <= SAMPLE_CHARS else t[:SAMPLE_CHARS] + "…" for t in picked]
+    return out
+
+
 def select_candidates(
     conn: sqlite3.Connection,
     ranking: Ranking,
@@ -232,4 +253,4 @@ def select_candidates(
         )
         for i, p in enumerate(chosen, 1)
     ]
-    return CandidateSet(candidates, relaxed)
+    return CandidateSet(candidates, relaxed, theme_samples(conn, ranking, analysis))

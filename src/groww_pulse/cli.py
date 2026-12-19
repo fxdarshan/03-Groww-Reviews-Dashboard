@@ -6,10 +6,12 @@ Commands that write are wrapped in `@writes`: one at a time (`data/.lock`), logg
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
 import sqlite3
+import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -39,6 +41,7 @@ from groww_pulse.analyze.rank import RankError
 from groww_pulse.analyze.reference import check_shares, load_reference
 from groww_pulse.analyze.weeks import IsoWeek
 from groww_pulse.compose.pipeline import (
+    NO_TAXONOMY,
     ComposeError,
     ComposeReport,
     compose_week,
@@ -128,6 +131,11 @@ def main(
 ) -> None:
     """Groww weekly review pulse."""
     ctx.obj = {"config_dir": config_dir}
+    for stream in (sys.stdout, sys.stderr):
+        # Piped output on Windows uses a legacy encoding without ▲ or ★: print "?" instead
+        # of crashing after the work is done.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
     logging.basicConfig(
         level=logging.INFO if verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
@@ -698,7 +706,7 @@ def _run_week(
         if until != Stage.ingest:
             with _database(settings) as conn:
                 if active_taxonomy(conn) is None:
-                    _fail("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
+                    _fail(NO_TAXONOMY)
             _llm(settings)  # credentials and model, before a 90-second fetch
         ctx.invoke(ingest, ctx=ctx, since=None, until=None, source=None)
         _warn_clock(settings)
@@ -853,7 +861,7 @@ def themes_show(ctx: typer.Context) -> None:
         with _database(settings) as conn:
             taxonomy = active_taxonomy(conn)
             if taxonomy is None:
-                _fail("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
+                _fail(NO_TAXONOMY)
             counts = theme_counts(conn, taxonomy.version)
             differs = file_differs(conn, ctx.obj["config_dir"] / "themes.yaml")
             total, eligible = corpus_counts(conn, *_window(settings), settings.analysis)
@@ -892,7 +900,7 @@ def themes_check(
         with _database(settings) as conn:
             taxonomy = active_taxonomy(conn)
             if taxonomy is None:
-                _fail("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
+                _fail(NO_TAXONOMY)
             counts = theme_counts(conn, taxonomy.version)
         report = check_shares(ref, [t.id for t in taxonomy.themes], counts)
     except AnalysisErrors as exc:
@@ -932,7 +940,7 @@ def eval_classify(
         with _database(settings) as conn:
             taxonomy = active_taxonomy(conn)
         if taxonomy is None:
-            _fail("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
+            _fail(NO_TAXONOMY)
         llm = _llm(settings)
         report = run_eval(llm, taxonomy, labeled, batch_size=settings.llm.classify_batch_size)
     except AnalysisErrors as exc:

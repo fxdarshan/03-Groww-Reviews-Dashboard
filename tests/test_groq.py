@@ -108,7 +108,14 @@ def test_request_is_strict_json_with_small_output_and_no_reasoning_text():
 def test_high_effort_is_lowered_to_save_tokens():
     llm, http, _ = client(reply())
     call(llm, effort="high")
-    assert http.sent[0].body["reasoning_effort"] == "medium"
+    assert http.sent[0].body["reasoning_effort"] == "low"
+
+
+def test_empty_failed_generation_means_the_reply_was_cut_off():
+    body = {"error": {"code": "json_validate_failed", "failed_generation": ""}}
+    llm, _, _ = client(httpx2.Response(400, json=body))
+    with pytest.raises(Truncated):
+        call(llm)
 
 
 @pytest.mark.parametrize(
@@ -210,6 +217,14 @@ def test_budget_blocks_the_request_before_it_is_sent_and_resets_next_day(tmp_pat
     assert budget.used == 1_000
 
 
+def test_budget_counts_replies_groq_rejects_without_reporting_usage(tmp_path):
+    budget = DailyBudget(tmp_path / "llm_usage.json", 50_000)
+    llm, _, _ = client(error(400, "json_validate_failed"), budget=budget)
+    with pytest.raises(InvalidReply):
+        call(llm)
+    assert budget.used > 2_500  # the whole output allowance, plus the prompt
+
+
 def test_budget_holds_across_commands_and_fails_closed(tmp_path):
     path = tmp_path / "llm_usage.json"
     DailyBudget(path, 50_000).spend(40_000)
@@ -220,7 +235,7 @@ def test_budget_holds_across_commands_and_fails_closed(tmp_path):
 
 
 def test_budget_setting_cannot_pass_the_free_plan():
-    assert Settings().llm.daily_token_budget == 100_000
+    assert Settings().llm.daily_token_budget == 180_000
     with pytest.raises(ValidationError):
         Settings.model_validate({"llm": {"daily_token_budget": 200_001}})
 
@@ -234,7 +249,7 @@ def test_groq_is_the_default_and_claude_only_when_asked(tmp_path):
     assert (groq.llm.model, groq.llm.quote_candidates) == (MODEL, 5)
     assert (claude.llm.model, claude.llm.classify_batch_size) == ("claude-opus-5-5", 50)
     llm = cli._make_llm(groq)
-    assert isinstance(llm, GroqClient) and llm.budget.tokens == 100_000
+    assert isinstance(llm, GroqClient) and llm.budget.tokens == 180_000
     assert isinstance(cli._make_llm(claude), LLMClient)
     with pytest.raises(ValidationError, match="isn't a groq model"):
         Settings.model_validate({"llm": {"model": "claude-opus-5-5"}})

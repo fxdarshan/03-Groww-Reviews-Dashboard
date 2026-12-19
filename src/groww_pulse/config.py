@@ -108,7 +108,7 @@ class LLMSettings(_Strict):
     discover_sample_size: int = Field(400, ge=50, le=2000)
     classify_batch_size: int = Field(40, ge=5, le=100)  # reviews per request
     # groq only: our own cap per UTC day, never above the free plan's 200,000
-    daily_token_budget: int = Field(100_000, ge=10_000, le=200_000)
+    daily_token_budget: int = Field(180_000, ge=10_000, le=200_000)
     quote_candidates: int = Field(5, ge=3, le=8)  # per top theme, sent to the note writer
     sync_threshold: int = Field(200, ge=0)  # below this, no Message Batch
     batch_wait_minutes: int = Field(60, ge=0)  # then exit; the next run resumes (CLS-08)

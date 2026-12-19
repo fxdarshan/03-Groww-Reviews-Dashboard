@@ -54,14 +54,15 @@ LONGEST_WAIT = 120  # seconds; a longer retry-after means a daily limit, not a b
 # Starting assumptions for the free plan; reply headers replace the token figure.
 TOKENS_PER_MINUTE = 8_000
 REQUESTS_PER_MINUTE = 10
-CHARS_PER_TOKEN = 3.3  # below the usual 4, so prompts are over-estimated
+CHARS_PER_TOKEN = 3.7  # measured 3.9 on real prompts, so this slightly over-estimates
 MARGIN = 200
 MIN_OUTPUT = 1_000
 
-# gpt-oss takes low, medium or high. High can spend the whole token budget on reasoning.
-EFFORT: dict[str, str] = {"low": "low", "medium": "medium"}
+# Always low. Reasoning shares the output allowance, and at medium it used all of it on
+# real note prompts, leaving an empty reply. Code checks the result either way.
+REASONING = "low"
 # Most a reply may use, reasoning included: 40 classifications, or one note.
-MAX_OUTPUT = {"low": 2_500, "medium": 4_000}
+CLASSIFY_OUTPUT, NOTE_OUTPUT = 2_500, 4_000
 
 KEY_HINT = (
     f"Set {API_KEY_ENV} in .env (create a key at https://console.groq.com/keys), or set "
@@ -133,8 +134,7 @@ class GroqClient:
                 "classify_batch_size. Instead of `pulse themes discover`, run `pulse themes "
                 "approve --file config/themes.reference.yaml`."
             )
-        effort_name = EFFORT.get(effort, "medium")
-        output = min(MAX_OUTPUT[effort_name], max_tokens, room)
+        output = min(CLASSIFY_OUTPUT if effort == "low" else NOTE_OUTPUT, max_tokens, room)
         if self.budget is not None:
             self.budget.require(prompt + output)
         self._pace(prompt + output)
@@ -145,14 +145,20 @@ class GroqClient:
                 {"role": "user", "content": user},
             ],
             "max_completion_tokens": output,
-            "reasoning_effort": effort_name,
+            "reasoning_effort": REASONING,
             "include_reasoning": False,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": schema.__name__, "strict": True, "schema": json_schema},
             },
         }
-        reply = self._send("POST", "/chat/completions", body)
+        try:
+            reply = self._send("POST", "/chat/completions", body)
+        except (InvalidReply, Truncated):
+            # Groq rejected its own reply and reports no usage: count the most it can be.
+            if self.budget is not None:
+                self.budget.spend(prompt + output)
+            raise
         self._count(reply.get("usage") or {})
         return self._read(reply, schema)
 
@@ -259,6 +265,8 @@ class GroqClient:
         except ValueError:
             error = {}
         code = error.get("code")
+        if code == "json_validate_failed" and not error.get("failed_generation", "-"):
+            raise Truncated("the model used its whole allowance before replying")
         if code == "json_validate_failed" or status == 422:
             raise InvalidReply("the model's reply didn't match the schema")
         if status in (401, 403):

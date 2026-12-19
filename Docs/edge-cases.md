@@ -159,6 +159,7 @@
 | QTE-17 | An excerpt starts or ends mid-sentence (34% of real reviews have no sentence punctuation) | Allowed on word boundaries. The renderer adds "…" outside the quote marks, from data, never from the model. | renderer | 3 |
 | QTE-18 | A Hinglish review was tagged `en` (about 1.8% of the corpus) | Excluded as a candidate by a short Hinglish-word check, so every quote reads as English. | `quotes.py` | 3 |
 | QTE-15 | The best candidate is a long review (over 300 characters or 25 words) | Allowed as a candidate. The excerpt must be 6–25 contiguous words on word boundaries. | `quotes.py`, `validate.py` | 3 |
+| QTE-17 | The model stops a quote partway through a sentence, or starts it with a list number | Code moves the ends of the quote to finish the sentence when that fits 25 words, and drops the number. The text stays an exact copy | `validate.py` | 5 |
 
 ---
 
@@ -176,6 +177,7 @@
 | CMP-08 | The composition call is refused or cut off | Same handling as CLS-05 and CLS-06. If it still fails, the run fails and nothing is published. | `note.py` | 3 |
 | CMP-10 | A theme summary or action runs long, pushing the note toward 250 words | Field budgets: summary ≤ 15 words, action title plus rationale ≤ 18 words. Over budget fails with the field and its count, and the retry gets that message. | `validate.py` | 3 |
 | CMP-09 | A run that failed validation is passed to `publish` | `publish` refuses any run whose status isn't `validated` | `cli.py` | 4 |
+| CMP-11 | A summary presents one reviewer's unusual case as the whole theme | The model lists the points behind each summary and cites sample reviews; code rejects a point with fewer than 2 different ones (the prompt asks for 3) | `validate.py` | 5 |
 
 ---
 

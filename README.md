@@ -84,7 +84,7 @@ uv run pulse eval classify       # accuracy on tests/eval/classify_labeled.csv
 
 Each command prints its token usage.
 
-**Token limits (Groq).** `pulse` stops itself at `[llm] daily_token_budget`, 100,000 tokens a day by default and never more than 200,000. The count is kept in `data/llm_usage.json` and resets at 05:30 IST. When a limit is reached, finished work is saved and the command exits with code 3: run it again later and it continues. By estimate, the first pulse uses about 50,000 tokens and a normal week 10,000 to 25,000. `pulse run` classifies only the reporting week and the 4 weeks before it; `pulse classify` covers all 12 weeks (about 130,000 tokens, so two days).
+**Token limits (Groq).** `pulse` stops itself at `[llm] daily_token_budget`, 180,000 tokens a day by default, just under the free plan's limit and never more than 200,000. The count is kept in `data/llm_usage.json` and resets at 05:30 IST. When a limit is reached, finished work is saved and the command exits with code 3: run it again later and it continues. Measured on the first real run: classifying 542 reviews took about 55,000 tokens (about 100 per review), and writing the note 7,500 to 23,000 depending on retries. So expect 20,000 to 35,000 in a normal week. `pulse run` classifies only the reporting week and the 4 weeks before it; `pulse classify` covers all 12 weeks (about 130,000 tokens).
 
 ### Publishing (Phase 4)
 

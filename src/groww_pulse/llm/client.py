@@ -141,7 +141,11 @@ class BatchOutcome:
 
 def schema_of(schema: type[BaseModel]) -> dict[str, Any]:
     """A strict JSON schema: no extra properties, every field required."""
-    return anthropic.transform_schema(schema.model_json_schema())
+    result = anthropic.transform_schema(schema.model_json_schema())
+    for obj in (result, *result.get("$defs", {}).values()):
+        if "properties" in obj:
+            obj["required"] = list(obj["properties"])  # fields with a default too
+    return result
 
 
 def json_format(schema: type[BaseModel]) -> dict[str, Any]:

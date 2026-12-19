@@ -29,6 +29,11 @@ from groww_pulse.store.analysis import active_taxonomy
 _WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
 
 
+NO_TAXONOMY = (
+    "No approved taxonomy yet. Run `pulse themes approve --file config/themes.reference.yaml`."
+)
+
+
 class ComposeError(Exception):
     """Compose can't run for this week. Messages never include review text."""
 
@@ -109,7 +114,7 @@ def compose_week(
     """`earlier_llm`: usage of the stages before this one, recorded in the manifest."""
     taxonomy = active_taxonomy(conn)
     if taxonomy is None:
-        raise ComposeError("No approved taxonomy yet. Run `pulse themes discover`, then approve.")
+        raise ComposeError(NO_TAXONOMY)
     require_ingested(conn, week)
 
     ranking = rank(

@@ -13,7 +13,7 @@ from typing import Any
 
 from groww_pulse.analyze.classify import ClassifyResult, ReviewResult
 from groww_pulse.analyze.discover import DiscoveryResult
-from groww_pulse.compose.validate import DraftAction, DraftQuote, DraftTheme, NoteDraft
+from groww_pulse.compose.validate import DraftAction, DraftPoint, DraftQuote, DraftTheme, NoteDraft
 from groww_pulse.llm.client import BatchItem, BatchOutcome, InvalidReply, Refused, Truncated, Usage
 
 # Synthetic keyword rules: theme_id -> words that put a review in it.
@@ -193,12 +193,17 @@ def auto_compose(user: str) -> NoteDraft:
     verbs = ("Fix", "Explain", "Speed up")
     return NoteDraft(
         themes=[
-            DraftTheme(theme_id=tid, summary="Reviewers keep reporting this problem.")
+            DraftTheme(
+                theme_id=tid,
+                points=[DraftPoint(point="slow", sample_ids=[1, 2, 3])],
+                summary="Reviewers keep reporting this problem.",
+            )
             for tid in top
         ],
         quotes=[DraftQuote(id=c["id"], excerpt=first_words(c["text"])) for c in picked],
         actions=[
             DraftAction(
+                solves="slow",
                 title=f"{verbs[i]} the {tid.replace('_', ' ')} flow",
                 rationale="Reviewers describe it as slow and confusing.",
                 theme_id=tid,
