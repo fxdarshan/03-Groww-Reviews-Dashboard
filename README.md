@@ -102,7 +102,7 @@ The dashboard shows weekly volume, ratings, theme shares and low ratings by app 
 
 ### Publishing (Phase 4)
 
-`pulse publish` turns `out/<week>/pulse.md` into a Google Doc titled `Groww Review Pulse — <week>` and a Gmail **draft** to `[publish] draft_recipient`, with the full note (plain text and HTML) and the doc link. It only talks to MCP servers; Google sign-in lives inside those servers, never in this repo.
+`pulse publish` turns `out/<week>/pulse.md` into a Google Doc titled `Groww Review Pulse — <week>` and a Gmail **draft** to `[publish] draft_recipient`, with the week, the review counts and the full link to that Doc (plain text and HTML). The note itself stays in the Doc. It only talks to MCP servers; Google sign-in lives inside those servers, never in this repo.
 
 **Mode B (headless, `pulse publish`):**
 

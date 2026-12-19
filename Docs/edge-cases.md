@@ -198,7 +198,7 @@
 | PUB-10 | The server returns a doc id but no URL | Build `https://docs.google.com/document/d/<id>/edit`. If there's no id either, fail (the draft needs a link). | `docs.py` | 4 |
 | PUB-11 | The draft was deleted or already sent by hand | The manifest still has `draft_id`, so skip it. `--force-new-draft` makes a new one. | `gmail.py` | 4 |
 | PUB-12 | Google rate-limits the call (a server error) | Limited retries with backoff (3 at most), then fail | `mcp_client.py` | 4 |
-| PUB-13 | An already-published week is re-run after late reviews (ING-23) | The doc is **updated** and the draft is **not** re-created, so the draft body can lag behind the doc. Warn about it. The doc link in the draft stays valid. | `cli.py` | 4 |
+| PUB-13 | An already-published week is re-run after late reviews (ING-23) | The doc is **updated** and the draft is **not** re-created, and it stays correct because it only links to the doc. | `cli.py` | 4 |
 | PUB-14 | Backfilling an older week with `--week` | Allowed. The week label in the title and subject keeps docs and drafts distinct. | `cli.py` | 4 |
 | PUB-15 | Mode A: Claude Code publishes using its own connectors | It must publish `out/<week>/pulse.md` **unchanged**. If the connector can read the doc back, compare it to the file. | runbook | 4 |
 | PUB-16 | The email client renders the HTML badly | The draft always includes a plain-text part as well | `gmail.py` | 4 |

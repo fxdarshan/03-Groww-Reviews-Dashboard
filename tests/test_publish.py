@@ -144,6 +144,7 @@ def composed(tmp_path, *, status: str = "validated", markdown: str | None = None
     manifest = {
         "run_id": f"{WEEK}-test",
         "iso_week": WEEK,
+        "counts": {"play": 1760, "analysis_corpus": 104},
         "publish": {"doc_id": None, "doc_url": None, "draft_id": None},
         "status": status,
     }
@@ -183,8 +184,14 @@ def test_first_publish_creates_doc_then_draft_with_the_link(tmp_path):
     draft = stub.drafts[report.draft.draft_id]
     assert draft["to"] == RECIPIENT and draft["subject"] == doc_title(WEEK)
     assert report.doc.doc_url in draft["body"] and report.doc.doc_url in draft["html"]
-    assert draft["body"].startswith(GOLDEN.read_text(encoding="utf-8").rstrip())
-    assert "<a href=" in draft["html"]  # PUB-16: HTML and plain-text parts
+    url = report.doc.doc_url
+    assert draft["body"] == (
+        "Groww Weekly Pulse for week ending 2026-11-29 is ready.\n"
+        "Review count: 1,760 (104 detailed reviews analysed).\n\n"
+        f"Open the Google Doc:\n{url}\n\n"
+        "— generated locally; published via MCP (no Google API client in app code).\n"
+    )
+    assert f'<a href="{url}">{url}</a>' in draft["html"]  # PUB-16: HTML and plain-text parts
 
     m = manifest(out)
     assert m["status"] == "published"
@@ -201,7 +208,7 @@ def test_rerun_updates_the_same_doc_and_makes_no_second_draft(tmp_path):
     assert stub.names() == ["update_document"]
     assert second.doc.doc_id == first.doc.doc_id and second.doc.action == "updated"
     assert second.draft.skipped and len(stub.drafts) == 1 and len(stub.docs) == 1
-    assert any("may lag behind the doc" in w for w in second.warnings)  # PUB-13
+    assert second.warnings == []  # PUB-13: the draft only points to the doc
 
 
 def test_send_tool_is_never_called(tmp_path):
@@ -521,7 +528,7 @@ def test_cli_publish_and_dry_run(tmp_path, monkeypatch):
     result = runner.invoke(cli.app, [*base, "publish", "--week", WEEK])
     assert result.exit_code == 0
     assert "doc updated" in result.output and "not re-created" in result.output
-    assert "may lag behind" in result.output
+    assert "Warning" not in result.output
 
 
 def test_cli_publish_reports_errors_cleanly(tmp_path, monkeypatch):

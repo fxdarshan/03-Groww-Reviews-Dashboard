@@ -523,7 +523,7 @@ Both modes publish the same validated `pulse.md`, so the content is identical ei
 - **Gmail draft:**
   - To: the alias in `settings.toml`
   - Subject: `Groww Review Pulse — 2026-W48`
-  - Body: the full note (HTML and plain-text parts) plus the doc link
+  - Body: a short pointer (HTML and plain-text parts) with the week's end date, the review counts and the full doc link. The note itself stays in the Doc (owner's choice, 2026-12-19)
   - **Draft only.** The publisher has no code path that sends.
 
 ---

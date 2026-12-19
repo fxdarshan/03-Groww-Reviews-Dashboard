@@ -251,8 +251,8 @@ class McpServer(_Strict):
 PLACEHOLDERS = (
     "$title",  # Groww Review Pulse — 2026-W48 (doc title and email subject)
     "$markdown",  # the validated pulse.md
-    "$html",  # pulse.html, plus the doc link for the email
-    "$text",  # plain-text email body: pulse.md plus the doc link
+    "$html",  # the HTML email body: week, counts and doc link
+    "$text",  # the same email body as plain text
     "$doc_id",
     "$doc_url",
     "$to",  # [publish] draft_recipient

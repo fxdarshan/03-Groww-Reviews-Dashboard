@@ -7,8 +7,8 @@ Order (architecture §10.1):
 2. Connect and check every mapped tool exists (PUB-04).
 3. The doc, saved to the manifest straight away, so a Gmail failure only needs the draft
    re-run (§11 failure table).
-4. The draft, skipped when the manifest already has one (PUB-11). Updating a doc that
-   already has a draft warns that the draft body may lag behind the doc (PUB-13).
+4. The draft, skipped when the manifest already has one (PUB-11). The draft
+   only points to the doc, so updating the doc never makes it out of date (PUB-13).
 
 `--dry-run` runs the pre-flight only and makes no MCP calls.
 """
@@ -31,7 +31,7 @@ from groww_pulse.compose.render import TITLE_PREFIX
 from groww_pulse.config import McpConfig, Settings
 from groww_pulse.privacy.scrub import lint
 from groww_pulse.publish.docs import DocResult, publish_doc
-from groww_pulse.publish.gmail import DraftResult, create_draft, email_html, email_text
+from groww_pulse.publish.gmail import DraftResult, create_draft, email_html, email_intro, email_text
 from groww_pulse.publish.mcp_client import McpTools, PublishError, Target, bearer_token
 
 
@@ -42,7 +42,6 @@ class PublishPlan:
     recipient: str
     out_dir: Path
     markdown: str
-    html: str
     manifest: dict[str, Any]
     doc_id: str | None
     draft_id: str | None
@@ -101,9 +100,10 @@ def preflight(settings: Settings, mcp: McpConfig, week: str) -> PublishPlan:
     html = html_path.read_text(encoding="utf-8")
 
     # The doc link is added to the email by code from the server's reply; the lint covers
-    # everything else in the doc and in both email parts. (URLs count as PII in review
+    # everything else in the doc and in the email. (URLs count as PII in review
     # text, so linting the link itself would always fail.)
-    bodies = {"doc body": markdown, "email text": markdown, "email HTML": html}
+    intro = email_intro(week, manifest.get("counts") or {})
+    bodies = {"doc body": markdown, "HTML note": html, "email": "\n".join(intro)}
     for name, body in bodies.items():
         hits = Counter(h.kind for h in lint(body))
         if hits:
@@ -117,7 +117,6 @@ def preflight(settings: Settings, mcp: McpConfig, week: str) -> PublishPlan:
         recipient=settings.publish.draft_recipient,
         out_dir=out_dir,
         markdown=markdown,
-        html=html,
         manifest=manifest,
         doc_id=publish.get("doc_id"),
         draft_id=publish.get("draft_id"),
@@ -166,21 +165,17 @@ async def _publish(
             report.warnings += doc.warnings
             _save(plan, conn, doc_id=doc.doc_id, doc_url=doc.doc_url)
 
+            intro = email_intro(plan.week, plan.manifest.get("counts") or {})
             draft = await create_draft(
                 tools,
                 to=plan.recipient,
                 subject=plan.title,
-                text=email_text(plan.markdown, doc.doc_url),
-                html=email_html(plan.html, doc.doc_url),
+                text=email_text(intro, doc.doc_url),
+                html=email_html(intro, doc.doc_url),
                 existing_draft_id=plan.draft_id,
                 force_new=force_new_draft,
             )
             report.draft = draft
-            if draft.skipped and doc.action != "created":
-                report.warnings.append(  # PUB-13
-                    "The doc was updated but the existing draft wasn't, so its body may lag "
-                    "behind the doc (the link still works). Use --force-new-draft for a new one."
-                )
             _save(plan, conn, draft_id=draft.draft_id, published=True)
     finally:
         report.calls = list(tools.calls)

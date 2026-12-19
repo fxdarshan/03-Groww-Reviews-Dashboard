@@ -386,7 +386,7 @@ Tune the `compose` prompt and bump its version if not.
    - Refuse to call any tool that isn't in the mapping.
    - Reject any mapping that points at a send-type tool.
 4. **Docs publisher** (`publish/docs.py`): create the week's doc (`Groww Review Pulse — <week>`), or update it if the manifest already has a `doc_id`. Save the `doc_id` and URL to the manifest.
-5. **Gmail publisher** (`publish/gmail.py`): create a draft to the configured alias, with the subject from architecture §10.3 and a body containing the full note plus the doc link. Skip it if the manifest already has a `draft_id`, unless `--force-new-draft` is passed. The publisher has **no send code path**.
+5. **Gmail publisher** (`publish/gmail.py`): create a draft to the configured alias, with the subject from architecture §10.3 and a short body with the review counts and the full doc link (until 2026-12-19 it held the full note). Skip it if the manifest already has a `draft_id`, unless `--force-new-draft` is passed. The publisher has **no send code path**.
 6. **`pulse publish --week [--dry-run]`:** run the pre-flight check first (settings, recipient, tool mapping, PII lint on the doc and email bodies). Then publish in order: the doc first (searching by exact title before creating, when the server has a search tool), then the draft.
 7. **Mode A runbook** (README section): how to run `pulse run --until validate` and then have Claude Code publish `out/<week>/pulse.md` with its own connected Docs and Gmail connectors.
 
