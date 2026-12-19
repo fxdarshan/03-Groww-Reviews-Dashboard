@@ -12,8 +12,9 @@ from __future__ import annotations
 import os
 import random
 import sqlite3
-from collections import Counter, defaultdict
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -61,6 +62,7 @@ class Proposal:
     coverage: dict[str, int]  # theme_id -> sample reviews the model put in it
     model: str
     prompt_ver: str
+    groups: dict[str, list[str]] = field(default_factory=dict)  # theme_id -> review_keys
 
     @property
     def unassigned(self) -> int:
@@ -122,20 +124,21 @@ def discover(
     )
     themes = _to_themes(result)
 
-    coverage: Counter[str] = Counter()
+    groups: dict[str, list[str]] = defaultdict(list)
     seen: set[str] = set()
     for proposed in result.themes:
         for sid in proposed.example_ids:
             if sid in ids and sid not in seen:  # unknown or repeated ids don't count
                 seen.add(sid)
-                coverage[proposed.theme_id] += 1
+                groups[proposed.theme_id].append(ids[sid].review_key)
     return Proposal(
         themes=themes,
         sample_size=len(sample),
         corpus_size=len(corpus),
-        coverage={t.id: coverage[t.id] for t in themes},
+        coverage={t.id: len(groups[t.id]) for t in themes},
         model=llm.model,
         prompt_ver=DISCOVER.version,
+        groups=dict(groups),
     )
 
 
@@ -161,7 +164,7 @@ def _to_themes(result: DiscoveryResult) -> list[Theme]:
     return taxonomy.themes
 
 
-def write_proposal(path: Path, proposal: Proposal, today: date) -> None:
+def write_proposal(path: Path, proposal: Proposal, today: date, notes: Sequence[str] = ()) -> None:
     lines = [
         f"# Theme proposal from `pulse themes discover` on {today}.",
         f"# Sample: {proposal.sample_size} of {proposal.corpus_size} eligible reviews, "
@@ -171,6 +174,8 @@ def write_proposal(path: Path, proposal: Proposal, today: date) -> None:
     for theme in proposal.themes:
         lines.append(f"#   {theme.id}: {_share(proposal.coverage[theme.id], proposal.sample_size)}")
     lines.append(f"#   unassigned: {_share(proposal.unassigned, proposal.sample_size)}")
+    if notes:
+        lines += ["#", *(f"# {note}" for note in notes)]
     lines += [
         "#",
         "# Review and edit (3-5 themes; keep ids lowercase_snake_case), then run",

@@ -93,11 +93,22 @@ class IngestSettings(_Strict):
     play_public: PlayPublicSettings = PlayPublicSettings()
 
 
-# Per provider: model, reviews per classification request, quote candidates per theme.
+# Per provider: model, reviews per classification request, quote candidates per theme and
+# reviews sampled for theme discovery.
 # Groq's are small because its free plan allows only a few thousand tokens a minute.
 LLM_DEFAULTS: dict[str, dict[str, Any]] = {
-    "groq": {"model": "openai/gpt-oss-120b", "classify_batch_size": 40, "quote_candidates": 5},
-    "anthropic": {"model": "claude-opus-5-5", "classify_batch_size": 50, "quote_candidates": 8},
+    "groq": {
+        "model": "openai/gpt-oss-120b",
+        "classify_batch_size": 40,
+        "quote_candidates": 5,
+        "discover_sample_size": 60,
+    },
+    "anthropic": {
+        "model": "claude-opus-5-5",
+        "classify_batch_size": 50,
+        "quote_candidates": 8,
+        "discover_sample_size": 400,
+    },
 }
 
 
@@ -105,7 +116,7 @@ class LLMSettings(_Strict):
     provider: Literal["groq", "anthropic"] = "groq"
     model: str = ""  # empty means the provider's default, filled in below
     max_reviews_per_run: int = Field(5000, ge=1)  # pulse classify cap (ING-24)
-    discover_sample_size: int = Field(400, ge=50, le=2000)
+    discover_sample_size: int = Field(60, ge=50, le=2000)
     classify_batch_size: int = Field(40, ge=5, le=100)  # reviews per request
     # groq only: our own cap per UTC day, never above the free plan's 200,000
     daily_token_budget: int = Field(180_000, ge=10_000, le=200_000)
@@ -151,6 +162,7 @@ class PathSettings(_Strict):
 class PublishSettings(_Strict):
     draft_recipient: str = Field(min_length=3, pattern=r"^[^@\s]+@[^@\s]+$")
     drive_folder_id: str | None = None
+    index_doc: bool = False  # keep one doc linking to every week's pulse
 
 
 class Settings(_Strict):

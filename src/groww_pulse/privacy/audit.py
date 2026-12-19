@@ -18,10 +18,13 @@ from groww_pulse.store.db import iter_review_texts
 OUTPUT_SUFFIXES = (".md", ".html", ".txt", ".json", ".eml")
 FIXTURE_SUFFIXES = (".csv",)
 SYNTHETIC_MARKER = "# SYNTHETIC"
-# The link to our own published Doc, which `publish` saves in manifest.json (PII-20).
-_OWN_DOC_LINK = re.compile(
-    r'"doc_url": "https://docs\.google\.com/document/d/[\w-]+/edit(?:\?usp=[\w-]+)?"'
-)
+# Links to our own published Docs: the one `publish` saves in manifest.json, and the list
+# of weekly pulses on the dashboard (PII-20).
+_DOC = r"https://docs\.google\.com/document/d/[\w-]+/edit(?:\?usp=[\w-]+)?"
+_OWN_DOC_LINK = {
+    "manifest.json": re.compile(rf'"doc_url": "{_DOC}"'),
+    "dashboard.html": re.compile(rf'<li><a href="{_DOC}">\d{{4}}-W\d{{2}}</a></li>'),
+}
 
 
 @dataclass(frozen=True)
@@ -53,8 +56,8 @@ def audit_outputs(out_dir: Path) -> tuple[int, list[Finding]]:
             continue
         checked += 1
         text = path.read_text(encoding="utf-8", errors="replace")
-        if path.name == "manifest.json":
-            text = _OWN_DOC_LINK.sub('"doc_url": null', text)
+        if path.name in _OWN_DOC_LINK:
+            text = _OWN_DOC_LINK[path.name].sub("", text)
         kinds = Counter(h.kind for h in lint(text))
         if kinds:
             findings.append(Finding(path.as_posix(), kinds))

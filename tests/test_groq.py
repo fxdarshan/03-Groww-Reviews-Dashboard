@@ -146,7 +146,7 @@ def test_CLS_12_missing_key_names_the_setting(monkeypatch):
 
 def test_prompt_too_big_for_a_minute_is_never_sent():
     llm, http, _ = client()
-    with pytest.raises(LLMError, match="themes.reference.yaml"):
+    with pytest.raises(LLMError, match="--sample-size"):
         call(llm, "x" * 30_000)
     assert http.sent == []
 

@@ -39,6 +39,8 @@ from groww_pulse.analyze.discover import (
 from groww_pulse.analyze.evaluate import EvalError, load_labeled, run_eval
 from groww_pulse.analyze.rank import RankError
 from groww_pulse.analyze.reference import check_shares, load_reference
+from groww_pulse.analyze.refresh import compare, describe
+from groww_pulse.analyze.trends import TrendError, load_trends
 from groww_pulse.analyze.weeks import IsoWeek
 from groww_pulse.compose.pipeline import (
     NO_TAXONOMY,
@@ -47,9 +49,11 @@ from groww_pulse.compose.pipeline import (
     compose_week,
     parse_week,
     require_ingested,
+    write_atomic,
 )
 from groww_pulse.compose.quotes import QuoteError
 from groww_pulse.config import ConfigError, Settings, load_mcp_config, load_settings
+from groww_pulse.dashboard import render_dashboard
 from groww_pulse.ingest.base import IngestError
 from groww_pulse.ingest.pipeline import default_window, make_adapter, run_ingest
 from groww_pulse.llm.budget import DailyBudget
@@ -58,6 +62,7 @@ from groww_pulse.llm.groq_client import GroqClient
 from groww_pulse.llm.prompts import CLASSIFY_VERSION, COMPOSE
 from groww_pulse.lock import LockBusy, run_lock
 from groww_pulse.privacy.audit import Finding, audit_database, audit_fixtures, audit_outputs
+from groww_pulse.publish.index import update_index
 from groww_pulse.publish.mcp_client import PublishError, Target
 from groww_pulse.publish.pipeline import PublishReport, check_config, publish_week
 from groww_pulse.runlog import Session, duration
@@ -284,6 +289,7 @@ AnalysisErrors = (
     QuoteError,
     ComposeError,
     PublishError,
+    TrendError,
 )
 
 
@@ -613,6 +619,59 @@ def publish(
             draft="kept" if report.draft.skipped else "created",
         )
     _print_publish(report)
+    if not dry_run and settings.publish and settings.publish.index_doc:
+        try:
+            _update_index(ctx, settings)
+        except (*AnalysisErrors, sqlite3.Error) as exc:  # the week is published either way
+            typer.echo(
+                f"Warning: the index doc wasn't updated ({exc}) Run `pulse index` to retry.",
+                err=True,
+            )
+
+
+def _update_index(ctx: typer.Context, settings: Settings, dry_run: bool = False) -> None:
+    mcp = load_mcp_config(ctx.obj["config_dir"] / "mcp.toml")
+    _load_env()
+    with _database(settings) as conn:
+        weeks, doc = update_index(settings, mcp, conn, dry_run=dry_run, targets=_mcp_targets())
+    if doc is None:
+        typer.echo(f"Dry run: the index doc would list {weeks} week(s). No MCP calls were made.")
+        return
+    typer.echo(f"Index doc {doc.action} with {weeks} week(s): {doc.doc_url}")
+    for warning in doc.warnings:
+        typer.echo(f"Warning: {warning}", err=True)
+
+
+@app.command()
+@writes("index")
+def index(ctx: typer.Context, dry_run: DryRunOption = False) -> None:
+    """Create or update the Google Doc that links to every published pulse."""
+    try:
+        _update_index(ctx, _settings(ctx), dry_run)
+    except AnalysisErrors as exc:
+        _fail(str(exc))
+
+
+@app.command()
+def dashboard(ctx: typer.Context) -> None:
+    """Write out/dashboard.html: weekly volume, ratings, themes and app versions."""
+    try:
+        path = _write_dashboard(_settings(ctx))
+    except (*AnalysisErrors, OSError, sqlite3.Error) as exc:
+        _fail(str(exc))
+    typer.echo(f"Wrote {path}. Open it in a browser.")
+
+
+def _write_dashboard(settings: Settings) -> Path:
+    if not settings.paths.db_path.exists():
+        raise TrendError("No database yet. Run `pulse ingest` first.")
+    today = _today(settings)
+    with closing(connect_readonly(settings.paths.db_path)) as conn:
+        trends = load_trends(conn, active_taxonomy(conn), settings, today)
+    path = settings.paths.out_dir / "dashboard.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, render_dashboard(trends, today))
+    return path
 
 
 def _print_publish(report: PublishReport) -> None:
@@ -670,6 +729,11 @@ def run(
         typer.echo(summary, err=True)
         raise Failed(message, exc.exit_code if isinstance(exc, typer.Exit) else 1) from None
     session.note(week=label, outcome=outcome)
+    if outcome == "published":
+        try:
+            typer.echo(f"Dashboard: {_write_dashboard(settings)}")
+        except (*AnalysisErrors, OSError, sqlite3.Error) as exc:  # never fails a finished run
+            typer.echo(f"Warning: the dashboard wasn't updated: {exc}", err=True)
     typer.echo(_summary(session, label, outcome, time.monotonic() - began))
 
 
@@ -791,7 +855,7 @@ def _summary(session: Session, week: str, outcome: str, seconds: float) -> str:
 def themes_discover(
     ctx: typer.Context,
     sample_size: Annotated[
-        int | None, typer.Option("--sample-size", help="Reviews to sample (default 400).")
+        int | None, typer.Option("--sample-size", help="Reviews to sample (Groq 60, Claude 400).")
     ] = None,
     seed: Annotated[int, typer.Option("--seed", help="Sampling seed.")] = 7,
     force: Annotated[
@@ -799,18 +863,46 @@ def themes_discover(
     ] = False,
 ) -> None:
     """Propose 3-5 themes from a sample of reviews (writes themes.proposed.yaml)."""
+    _propose(ctx, sample_size, seed, force, against_approved=False)
+
+
+@themes_app.command("refresh")
+@writes("themes refresh")
+def themes_refresh(
+    ctx: typer.Context,
+    sample_size: Annotated[
+        int | None,
+        typer.Option("--sample-size", help="Reviews to sample (Groq 60, Claude 400)."),
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Sampling seed.")] = 7,
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite an existing themes.proposed.yaml.")
+    ] = False,
+) -> None:
+    """Propose themes again and compare them with the approved ones. Changes nothing."""
+    _propose(ctx, sample_size, seed, force, against_approved=True)
+
+
+def _propose(
+    ctx: typer.Context, sample_size: int | None, seed: int, force: bool, against_approved: bool
+) -> None:
     path = ctx.obj["config_dir"] / "themes.proposed.yaml"
     if path.exists() and not force:
         _fail(f"{path} already exists (it may hold your edits). Use --force to replace it.")
     try:
         settings = _settings(ctx)
+        with _database(settings) as conn:
+            current = active_taxonomy(conn) if against_approved else None
+        if against_approved and current is None:
+            _fail(NO_TAXONOMY)
         llm = _llm(settings)
         with _database(settings) as conn:
             today = _today(settings)
             proposal = discover(
                 conn, llm, settings, today=today, sample_size=sample_size, seed=seed
             )
-        write_proposal(path, proposal, today)
+            notes = describe(compare(conn, current, proposal)) if current else []
+        write_proposal(path, proposal, today, notes)
     except AnalysisErrors as exc:
         _fail(str(exc))
     typer.echo(
@@ -821,6 +913,8 @@ def themes_discover(
         n = proposal.coverage[theme.id]
         typer.echo(f"  {theme.id}: {theme.name} ({n}, {n / proposal.sample_size:.0%})")
     typer.echo(f"  unassigned: {proposal.unassigned / proposal.sample_size:.0%} of the sample")
+    for note in notes:
+        typer.echo(note)
     _usage(llm)
     typer.echo(f"Review and edit {path}, then run `pulse themes approve`.")
 

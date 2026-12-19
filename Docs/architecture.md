@@ -24,7 +24,7 @@
 - Sending email. The pipeline only creates **drafts**.
 - Scraping behind logins, or any automation that breaks store ToS.
 - Writing our own Google OAuth or REST client. Auth belongs to the MCP server.
-- A live web dashboard. That is possible later (§14), but v1 ships the pulse.
+- A live web dashboard. `pulse dashboard` writes a static local page instead (§14).
 - Replying to reviews or writing anything back to the stores.
 
 ---
@@ -302,7 +302,7 @@ Reviews outside the corpus stay in the database and can be brought in later by c
 
 ### 8.1 Theme discovery (run once, then rarely)
 
-- **Input:** a sample of 400 reviews (`discover_sample_size`) from the analysis corpus, as even across star ratings as the corpus allows. A rating that runs out is made up by the others, and the seed is fixed, so a re-run picks the same sample. Reviews go in as JSON lines with short ids (`s001`...).
+- **Input:** a sample of 400 reviews (`discover_sample_size`; 60 on Groq, to fit its free plan) from the analysis corpus, as even across star ratings as the corpus allows. A rating that runs out is made up by the others, and the seed is fixed, so a re-run picks the same sample. Reviews go in as JSON lines with short ids (`s001`...).
 - **LLM call:** `claude-opus-5-5`, effort `high`, structured output:
   `{ themes: [{ theme_id, name, description, inclusion_rules, example_ids[] }] }`, with 3–5 themes enforced when the reply is validated. `example_ids` lists every sample review the model puts in each theme. That gives a rough coverage estimate for the person approving.
 - **Human gate:** the result goes to `config/themes.proposed.yaml` as a **proposal**, with the sample coverage in a comment header and no review text. `discover` won't overwrite an existing proposal without `--force`, so edits aren't lost. Someone reviews and edits it, then runs `pulse themes approve`. That stores the themes (including inclusion rules) as `taxonomy_ver = N`, retires the older versions and writes `config/themes.yaml`. Re-approving an unchanged file creates no new version.
@@ -419,7 +419,7 @@ If a check fails, the validator gives the specific error back to the model for u
 - **Fewer tokens:** replies hold only `id` and `theme_id` (`classify-v2`); 40 reviews share one system prompt; compact JSON; 5 quote candidates per theme instead of 8, plus 18 short review openings per theme, which the writer must cite for each point in a summary; code rejects a point backed by only one review (CMP-11, `compose-v2`); reasoning effort is always `low`, because reasoning shares the output allowance; reasoning isn't returned; `pulse run` classifies only the reporting week and the 4 before it.
 - **Pacing:** at most 10 requests a minute, and it waits for the per-minute tokens shown in the `x-ratelimit-*` headers. A `retry-after` over 2 minutes counts as a daily limit.
 - **Limit reached:** exit code 3. Each classification request is saved as it finishes, newest reviews first, so the next run continues.
-- **Not available:** batches, server-side refusal fallback, and `pulse themes discover` (its 400-review sample is bigger than a minute's tokens). Approve `config/themes.reference.yaml` instead.
+- **Not available:** batches, server-side refusal fallback. Theme discovery uses a sample of 60 reviews instead of 400.
 - **Privacy:** Groq receives the same scrubbed, public review text Claude would; never names or review ids.
 
 For the Claude client:
@@ -661,7 +661,10 @@ Every command that writes takes an operating-system lock on `data/.lock` (`lock.
 | Gmail draft through MCP | §10 publisher, draft only |
 | No bespoke OAuth or REST for Google | §10.1, auth lives in the MCP servers |
 
-**Possible later work (not v1):** a small read-only dashboard over `pulse.db` (theme trends, rating by app version) to match the repo's "Reviews Dashboard" name.
+**Added after v1 (Phase 6, 2026-12-19):**
+- `analyze/trends.py` and `dashboard.py`: `pulse dashboard` writes a static, self-contained `out/dashboard.html` from a read-only connection. Counts and averages only.
+- `publish/index.py`: `pulse index` keeps one Google Doc linking to every published week. Its doc id is in the `meta` table (`index_doc_id`), so its link never changes. Updated after each publish when `[publish] index_doc = true`; a failure only warns.
+- `analyze/refresh.py`: `pulse themes refresh` compares a new proposal with the approved taxonomy by review, not by theme name.
 
 ---
 

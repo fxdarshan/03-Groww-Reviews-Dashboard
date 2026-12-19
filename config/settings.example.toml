@@ -37,7 +37,7 @@ request_delay_seconds = 1.0  # pause between requests (at least 0.5)
 provider = "groq"            # "groq" (GROQ_API_KEY) or "anthropic" (ANTHROPIC_API_KEY, paid)
 # model = "openai/gpt-oss-120b"  # default per provider; anthropic uses claude-opus-5-5
 max_reviews_per_run = 5000   # pulse classify stops above this unless --allow-large
-discover_sample_size = 400   # reviews sampled for pulse themes discover, balanced by rating
+# discover_sample_size = 60   # reviews sampled for themes discover/refresh (default: groq 60, anthropic 400)
 daily_token_budget = 180000  # groq only: our own cap per day (resets 05:30 IST); at most 200000
 # classify_batch_size = 40   # reviews per request (default: groq 40, anthropic 50)
 # quote_candidates = 5       # per top theme, for the note (default: groq 5, anthropic 8)
@@ -57,3 +57,4 @@ db_path = "data/pulse.db"
 [publish]
 draft_recipient = "you+pulse@example.com"   # the alias the Gmail draft is addressed to
 # drive_folder_id = ""                      # optional Google Drive folder for the weekly docs
+# index_doc = true                          # keep one doc linking to every week's pulse

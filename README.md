@@ -40,6 +40,9 @@ Then create your local config (these copies are git-ignored):
 | `pulse eval classify` | Score the classifier on a labeled set | 2 ✅ |
 | `pulse compose [--week 2026-W48]` | Rank themes, pick quote candidates, write the note with the LLM and validate it; writes `out/<week>/pulse.md`, `pulse.html` and `manifest.json` | 3 ✅ |
 | `pulse publish [--week 2026-W48] [--dry-run] [--force-new-draft]` | Create or update the week's Google Doc, then a Gmail draft linking to it, through the MCP servers in `config/mcp.toml`. Draft only. `--dry-run` runs the pre-flight checks without MCP calls | 4 ✅ |
+| `pulse dashboard` | Write `out/dashboard.html`: weekly volume, ratings, themes and app versions | 6 ✅ |
+| `pulse index [--dry-run]` | Create or update one Google Doc linking to every published pulse | 6 ✅ |
+| `pulse themes refresh` | Propose themes again and compare them with the approved ones; changes nothing | 6 ✅ |
 | `pulse run [--week] [--until ingest\|classify\|validate] [--dry-run] [--recompose]` | Ingest, classify, compose and publish one week, with a one-line summary | 5 ✅ |
 
 Run any of them with `uv run pulse ...`. Global options: `--config-dir` (default `config`) and `-v` for progress logs.
@@ -72,19 +75,30 @@ To look at the stored reviews, open `data/pulse.db` in a SQLite viewer such as [
 Only the **analysis corpus** is themed: English reviews with more than 8 words (`[analysis]` in `settings.toml`). Other reviews stay stored but aren't themed.
 
 ```
-uv run pulse themes discover     # Claude only: the sample is too big for Groq's free plan
+uv run pulse themes discover     # proposes 3-5 themes (samples 60 reviews on Groq, 400 on Claude)
 # review and edit config/themes.proposed.yaml; compare it with config/themes.reference.yaml
 # (or approve the reference directly: pulse themes approve --file config/themes.reference.yaml)
 uv run pulse themes approve      # freezes it as taxonomy v1 (database + config/themes.yaml)
 uv run pulse classify            # assigns every corpus review; re-runs only send new ones
 uv run pulse themes show         # themes with review counts
 uv run pulse themes check        # shares vs the reference proxy shares
+uv run pulse themes refresh      # proposes themes again and compares them with the approved ones
 uv run pulse eval classify       # accuracy on tests/eval/classify_labeled.csv
 ```
 
 Each command prints its token usage.
 
 **Token limits (Groq).** `pulse` stops itself at `[llm] daily_token_budget`, 180,000 tokens a day by default, just under the free plan's limit and never more than 200,000. The count is kept in `data/llm_usage.json` and resets at 05:30 IST. When a limit is reached, finished work is saved and the command exits with code 3: run it again later and it continues. Measured on the first real run: classifying 542 reviews took about 55,000 tokens (about 100 per review), and writing the note 7,500 to 23,000 depending on retries. So expect 20,000 to 35,000 in a normal week. `pulse run` classifies only the reporting week and the 4 weeks before it; `pulse classify` covers all 12 weeks (about 130,000 tokens).
+
+### Dashboard and index doc (Phase 6)
+
+```
+uv run pulse dashboard           # writes out/dashboard.html; open it in a browser
+uv run pulse index --dry-run     # how many weeks the index doc would list
+uv run pulse index               # one Google Doc linking to every published week
+```
+
+The dashboard shows weekly volume, ratings, theme shares and low ratings by app version, with no review text. `pulse run` refreshes it after publishing. To update the index doc after every publish too, set `index_doc = true` under `[publish]` in `config/settings.toml`.
 
 ### Publishing (Phase 4)
 
@@ -135,7 +149,7 @@ The task runs while you are signed in to Windows. If the PC was off or asleep, i
 | Exit code 3 | Another command is running, or a token limit was reached. Run it again later; the scheduled script retries hourly, three attempts in all. |
 | The PC missed a whole week | `uv run pulse run --week 2026-W48` (within the last 12 weeks) |
 | The note isn't good enough | `uv run pulse run --week 2026-W48 --recompose` writes a new one and updates the same doc. An existing draft keeps the old text; use `pulse publish --week 2026-W48 --force-new-draft` for a new one. |
-| More than 20% unassigned, or a new topic | `pulse themes discover`, edit, `pulse themes approve`, then `pulse classify` |
+| More than 20% unassigned, or a new topic | `pulse themes refresh`, edit `config/themes.proposed.yaml`, `pulse themes approve`, then `pulse classify` |
 | `source = "file"` | Put the export in `data/imports/play/` every Sunday; a calendar reminder helps. `play_public` needs nothing. |
 | MCP error `AUTH_REQUIRED` | The Google sign-in on Render expired: see `google-workspace-mcp/README.md` §12.5 |
 

@@ -12,11 +12,11 @@
 | --- | --- | --- | --- | --- |
 | 0 | Project setup | — | 1 day | Done |
 | 1 | Ingest, privacy and store | M1 | 3 days | Done (2026-12-05): 10,761 real reviews over 12 weeks, audit clean |
-| 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on a Groq key and theme approval |
-| 3 | Rank, quotes, compose and validate | M3 | 4 days | Built and tested offline (2026-12-06); the real pulse waits on the Phase 2 real run (Groq key, theme approval, classify) |
-| 4 | Publish through MCP | M4 | 3 days | Built and tested offline against stub MCP servers (2026-12-13); the Render MCP server is live (2026-12-19); the real publish waits on the first validated real pulse |
-| 5 | Schedule and hardening | M5 | 2 days | Built and tested offline (2026-12-19); needs the first real publish, then the schedule switched on and two Monday runs |
-| 6 | Later (optional) | — | — | Not planned for v1 |
+| 2 | Themes and classification | M2 | 4 days | Done (2026-12-19): themes approved, 99% on the labelled set, 92% of W46–W50 assigned. Weeks W39–W45 still to classify with `pulse classify` |
+| 3 | Rank, quotes, compose and validate | M3 | 4 days | Done (2026-12-19): first real pulse (2026-W50) validated at 167 words; the human check of the first 2–3 pulses is under way |
+| 4 | Publish through MCP | M4 | 3 days | Done (2026-12-19): the W50 Doc and Gmail draft were created through MCP, and a re-run changed nothing |
+| 5 | Schedule and hardening | M5 | 2 days | Built and scheduled (2026-12-19); finishes after two Monday runs (2026-12-21 and 2026-12-28) |
+| 6 | Dashboard, index doc, theme refresh | — | — | Built (2026-12-19); App Store reviews stay deferred (out of scope in the brief) |
 
 \* Effort assumes one developer working with Claude Code. These are planning estimates, not commitments: about 3 weeks of focused work for v1.
 
@@ -444,7 +444,7 @@ Tune the `compose` prompt and bump its version if not.
 - **Lock (`lock.py`):** an operating-system lock on `data/.lock` for every writing command, released automatically on a crash. This replaces the 2-hour stale-lock rule.
 - **Observability (`runlog.py`):** `data/logs/runs.jsonl`, classify and compose usage in the manifest, and the `Run summary:` line.
 - **Schedule:** `scripts/schedule_weekly.ps1` (register, `-Preview`, `-Status`, `-Remove`) and `scripts/run_weekly.ps1`. **Registered 2026-12-19** for Mondays at 09:00 IST; the first run is 2026-12-21.
-- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 365 with the Groq tests.
+- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 378 with the Groq and Phase 6 tests.
 - **Groq (2026-12-19):** free-plan client with a daily token budget, pacing from the rate-limit headers, and classification that saves each request and resumes after a limit (architecture §8.7). Covered by `tests/test_groq.py`.
 - **First real run (2026-12-19), published as a Google Doc and Gmail draft the same day:**
   - `pulse eval classify` on Groq: **99%** (112 of 113 synthetic labelled reviews; target 85%).
@@ -462,7 +462,16 @@ Tune the `compose` prompt and bump its version if not.
 
 ---
 
-## Phase 6 — Later (optional, not v1)
+## Phase 6 — Dashboard, index doc and theme refresh
+
+**Build result (2026-12-19).** Three of the four items below are built, with 13 tests in `tests/test_phase6.py`.
+
+- **Dashboard (`pulse dashboard`):** writes `out/dashboard.html`, one page with weekly volume, ratings, theme shares and 1–2★ share by app version. It opens the database read-only, loads nothing from the network and holds no review text. `pulse run` refreshes it after publishing, and a dashboard error never fails the run. Weeks that aren't fully classified are gaps, not zeros.
+- **Living index doc (`pulse index`):** one Google Doc linking to every published week, rebuilt from the database each time. Off by default; `[publish] index_doc = true` updates it after every publish. Needs the MCP server's `[text](https://...)` link support, added the same day. **Not yet created for real.**
+- **Taxonomy refresh (`pulse themes refresh`):** samples reviews again, proposes themes and compares them with the approved ones by where the reviews sit today (matches, new, missing, split). It changes nothing until `pulse themes approve`. Groq samples 60 reviews so the request fits its free plan; `pulse themes discover` now works on Groq too. **Not yet run against the real API.**
+- **App Store reviews:** not built. The brief puts them out of scope for now (Decision 7).
+
+The original list:
 
 - **Dashboard:** a read-only view over `pulse.db` (theme trends, rating by app version), to match the repo name.
 - **App Store reviews:** add an `app_store` adapter behind `SourceAdapter`, as described in architecture §5.1.
@@ -500,9 +509,9 @@ Tune the `compose` prompt and bump its version if not.
 
 ## Definition of done (v1)
 
-- [ ] Every weekly pulse has the top 3 themes, 3 verbatim quotes and 3 action ideas, in 250 words or fewer.
-- [ ] Themes come from an approved taxonomy of 3–5 themes.
-- [ ] The pulse is in a Google Doc, and a Gmail draft to self or an alias links to it, both created **through MCP**.
-- [ ] No PII in the database, outputs, docs, email, logs or git history.
-- [ ] Reviews come from public exports only.
-- [ ] The pipeline runs weekly on a schedule, is idempotent per week, and fails closed.
+- [x] Every weekly pulse has the top 3 themes, 3 verbatim quotes and 3 action ideas, in 250 words or fewer.
+- [x] Themes come from an approved taxonomy of 3–5 themes.
+- [x] The pulse is in a Google Doc, and a Gmail draft to self or an alias links to it, both created **through MCP**.
+- [x] No PII in the database, outputs, docs, email, logs or git history.
+- [x] Reviews come from public sources only (the logged-out Play listing, Decision 1).
+- [ ] The pipeline runs weekly on a schedule (first two Monday runs pending), is idempotent per week, and fails closed.

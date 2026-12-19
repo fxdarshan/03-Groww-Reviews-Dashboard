@@ -131,8 +131,7 @@ class GroqClient:
             raise LLMError(
                 f"This request is about {prompt:,} tokens, too big for Groq's limit of "
                 f"{self._limit:,} a minute. For classification, lower [llm] "
-                "classify_batch_size. Instead of `pulse themes discover`, run `pulse themes "
-                "approve --file config/themes.reference.yaml`."
+                "classify_batch_size. For theme discovery, use a smaller --sample-size."
             )
         output = min(CLASSIFY_OUTPUT if effort == "low" else NOTE_OUTPUT, max_tokens, room)
         if self.budget is not None:
