@@ -175,3 +175,74 @@ def send_email(
         "subject": request.subject,
         "summary": f"Email sent to {recipients}. Gmail message ID {message_id}.",
     }
+
+
+# --- Drafts (used by the Groww pulse publisher). Creating a draft never sends it. --------
+
+NO_DRAFT = "No draft was created."
+DRAFT_UNKNOWN = (
+    "The draft may or may not have been created: the connection to Gmail was interrupted "
+    "before Gmail confirmed it. Check the Drafts folder before trying again."
+)
+MAX_HTML_CHARS = 2_000_000
+
+
+def build_draft_message(request: EmailRequest, html_body: str | None) -> str:
+    """text/plain, or multipart/alternative with an HTML part, as base64url ``raw``."""
+    message = EmailMessage()
+    message["To"] = request.to
+    if request.cc:
+        message["Cc"] = request.cc
+    if request.bcc:
+        message["Bcc"] = request.bcc
+    message["Subject"] = request.subject
+    message.set_content(request.body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
+    return base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+
+
+def create_gmail_draft(
+    to: str,
+    subject: str,
+    body: str,
+    html_body: str | None = None,
+    cc: str | None = None,
+    bcc: str | None = None,
+    *,
+    service=None,
+) -> dict:
+    """Validate, then create one draft in the authorised account. Nothing is sent."""
+    request = validate_email_request(to, subject, body, cc, bcc)
+    html = html_body if html_body and html_body.strip() else None
+    if html and len(html) > MAX_HTML_CHARS:
+        raise ToolFailure(
+            INVALID_INPUT,
+            f"'html_body' is too long (max {MAX_HTML_CHARS:,} characters). {NO_DRAFT}",
+        )
+    raw = build_draft_message(request, html)
+    gmail = service if service is not None else google_auth.build_gmail_client()
+
+    response = execute_google_request(
+        gmail.users().drafts().create(userId="me", body={"message": {"raw": raw}}),
+        api_name="Gmail",
+        during_write=True,
+        nothing_changed=NO_DRAFT,
+        outcome_unknown=DRAFT_UNKNOWN,
+        forbidden="Gmail refused to create this draft.",
+        not_found="Gmail could not find the account to create the draft in.",
+    )
+    draft_id = response.get("id") if isinstance(response, dict) else None
+    if not draft_id:
+        log.warning("Gmail returned success without a draft id")
+        raise ToolFailure(OUTCOME_UNKNOWN, DRAFT_UNKNOWN)
+    message = response.get("message") or {}
+    return {
+        "status": "drafted",
+        "draft_id": draft_id,
+        "message_id": message.get("id"),
+        "to": request.to,
+        "subject": request.subject,
+        "has_html": html is not None,
+        "summary": f"Draft created for {request.to} (draft ID {draft_id}). It was not sent.",
+    }

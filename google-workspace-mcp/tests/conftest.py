@@ -68,6 +68,20 @@ class FakeGmail:
     def send(self, **kwargs):
         return FakeRequest(self.outcome, self.calls, "send", kwargs)
 
+    def drafts(self):
+        return _FakeDrafts(self)
+
+
+class _FakeDrafts:
+    def __init__(self, gmail: FakeGmail) -> None:
+        self.gmail = gmail
+
+    def create(self, **kwargs):
+        outcome = getattr(self.gmail, "draft_outcome", None)
+        if outcome is None:
+            outcome = {"id": "r-draft-1", "message": {"id": "msg-d1", "threadId": "thr-d1"}}
+        return FakeRequest(outcome, self.gmail.calls, "drafts.create", kwargs)
+
 
 class FakeDocs:
     DOC_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd"
@@ -98,5 +112,27 @@ class FakeDocs:
     def batchUpdate(self, **kwargs):  # noqa: N802 - Google's method name
         return FakeRequest(self.update_outcome, self.calls, "batchUpdate", kwargs)
 
+    def create(self, **kwargs):
+        outcome = getattr(self, "create_outcome", None)
+        if outcome is None:
+            outcome = {"documentId": self.DOC_ID, "title": kwargs["body"]["title"]}
+        return FakeRequest(outcome, self.calls, "create", kwargs)
+
     def writes(self) -> list[FakeRequest]:
         return [call for call in self.calls if call.name == "batchUpdate"]
+
+
+class FakeDrive:
+    def __init__(self, files: list[dict] | None = None, update_outcome: Any = None) -> None:
+        self.list_outcome = {"files": files or []}
+        self.update_outcome = {"id": FakeDocs.DOC_ID} if update_outcome is None else update_outcome
+        self.calls: list[FakeRequest] = []
+
+    def files(self):
+        return self
+
+    def list(self, **kwargs):
+        return FakeRequest(self.list_outcome, self.calls, "list", kwargs)
+
+    def update(self, **kwargs):
+        return FakeRequest(self.update_outcome, self.calls, "update", kwargs)

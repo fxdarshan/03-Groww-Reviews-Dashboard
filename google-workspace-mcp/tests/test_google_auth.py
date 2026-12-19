@@ -184,7 +184,7 @@ class FakeFlow:
 
     @classmethod
     def from_client_config(cls, config, scopes):
-        assert scopes == google_auth.SCOPES  # least privilege: exactly these two
+        assert scopes == google_auth.SCOPES  # least privilege: exactly these four
         return cls()
 
     def run_local_server(self, **kwargs):

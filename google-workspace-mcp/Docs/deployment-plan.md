@@ -22,7 +22,7 @@
 
 ### Goals
 
-1. Run the same two tools (`send_email`, `append_to_google_doc`) on Railway over **Streamable HTTP** at `https://<service>.up.railway.app/mcp`.
+1. Run the same tools on Render (or Railway) over **Streamable HTTP** at `https://<service>.onrender.com/mcp`. v2 adds four tools for the Groww pulse (`create_gmail_draft`, `create_google_doc`, `replace_google_doc_content`, `find_google_docs`; README §13).
 2. Keep the **local stdio mode working unchanged**: one codebase, two run modes.
 3. Protect the endpoint with a **bearer token** that only you hold.
 4. Load Google credentials from **Railway variables**. The server never opens a browser.
@@ -32,7 +32,7 @@
 
 - Multiple users or multiple Google accounts. It stays one account: yours.
 - A full OAuth authorization server for the MCP endpoint (§5.3 keeps it as a later phase).
-- New tools, or any scheduled or autonomous sending.
+- Any scheduled or autonomous sending. (The pulse's weekly run only creates a doc and a draft.)
 - Horizontal scaling. The service runs as **one replica** (§7.4).
 
 ---
@@ -359,7 +359,7 @@ That is a project of its own, with its own threat model. Do it only if you need 
 In **Testing** mode Google expires refresh tokens after **7 days**. On a server that means an outage every week. Before going live:
 
 1. Google Cloud Console → **Google Auth Platform → Audience → Publish app** (status becomes **In production**).
-2. Because `gmail.send` and `documents` are *sensitive* scopes and the app is unverified, Google keeps showing the "unverified app" warning at sign-in, and caps the app at 100 users. For a personal server that is fine: you are the only user. Formal verification is not needed for this use.
+2. Because `gmail.send`, `gmail.compose`, `documents` and `drive.file` are *sensitive* scopes and the app is unverified, Google keeps showing the "unverified app" warning at sign-in, and caps the app at 100 users. For a personal server that is fine: you are the only user. Formal verification is not needed for this use.
 3. Run `--auth` again **after** publishing, so the new refresh token is not tied to the 7-day testing rule. Update `GOOGLE_TOKEN_JSON` with it.
 
 ### 6.3 Account constraints
@@ -409,6 +409,7 @@ Keep `numReplicas: 1`. Several replicas would each refresh the Google access tok
 | **D4. Smoke test** | §10 checklist against the service URL | All checks pass with a test recipient and a throwaway Doc | Items 1–4, 6 pass; 5, 7–10 to do |
 | **D5. Switch clients** | Point Claude Desktop (via `mcp-remote`) and/or Claude Code at the remote URL; remove the local entry if no longer wanted | Both tools work from Claude with confirmation prompts | Claude Code done; Claude Desktop to do |
 | **D6. Docs** | Update architecture.md (HTTP mode, auth, env credentials), README (remote setup), this file's status | Docs match what is deployed | Done |
+| **D7. Pulse tools (v2)** | Add `create_gmail_draft`, `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and the `gmail.compose` + `drive.file` scopes; enable the Drive API; re-run `--auth`; update `GOOGLE_TOKEN_JSON` on Render; push to the standalone repo | `--check` lists four scopes; `pulse publish --dry-run`, then one real publish, create a doc and a draft through the Render URL | Code done 2026-12-19; re-auth and redeploy to do (README §12.5) |
 
 ---
 

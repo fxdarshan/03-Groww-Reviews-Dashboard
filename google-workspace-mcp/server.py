@@ -1,4 +1,4 @@
-"""Google Workspace MCP server: two tools, send_email and append_to_google_doc.
+"""Google Workspace MCP server: Gmail send and drafts, Google Docs append, create, replace, find.
 
 Run modes:
     python server.py           MCP server over stdio (this is what Claude Desktop runs)
@@ -49,15 +49,28 @@ log = logging.getLogger("gws_mcp.server")
 
 SERVER_NAME = "google-workspace"
 SERVER_INSTRUCTIONS = (
-    "Sends plain-text email from the user's Gmail account and appends plain text to an "
-    "existing Google Doc. Both tools act on the user's real account: always show the "
-    "user exactly what will be sent or appended and get an explicit yes before calling "
-    "them. Never invent recipients, document IDs or content."
+    "Sends email and creates Gmail drafts from the user's Gmail account, and creates, "
+    "replaces, appends to and finds Google Docs. Every tool except find_google_docs acts on "
+    "the user's real account: always show the user exactly what will be sent, drafted or "
+    "written and get an explicit yes before calling it. Never invent recipients, document "
+    "IDs or content."
 )
 _WRITE_TOOL = ToolAnnotations(
     read_only_hint=False,
     destructive_hint=False,
     idempotent_hint=False,
+    open_world_hint=True,
+)
+_REPLACE_TOOL = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+    open_world_hint=True,
+)
+_READ_TOOL = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
     open_world_hint=True,
 )
 
@@ -85,7 +98,7 @@ def _run_tool(name: str, action: Callable[[], dict[str, Any]], detail: str) -> d
             "Unexpected error in the MCP server. Details were written to the server log. "
             "Do not retry blindly: check Gmail Sent or the document first.",
         ) from None
-    ref = result.get("message_id") or result.get("document_id") or ""
+    ref = result.get("draft_id") or result.get("message_id") or result.get("document_id") or ""
     log.info("%s -> OK (%.1fs) %s %s", name, time.monotonic() - started, ref, detail)
     return result
 
@@ -150,11 +163,112 @@ def append_to_google_doc(
     )
 
 
+_DOC_ID_FIELD = Field(
+    description="ID of the Google Doc: the part between /d/ and /edit in "
+    "https://docs.google.com/document/d/DOCUMENT_ID/edit. A full Docs URL also works."
+)
+_MARKDOWN_NOTE = (
+    "Simple Markdown is formatted: #, ## and ### headings, '-' bullets, **bold** and "
+    "_italic_. Anything else is inserted as written."
+)
+
+
+def create_gmail_draft(
+    to: Annotated[str, Field(description="Email address of the primary recipient (one address).")],
+    subject: Annotated[str, Field(description="Email subject: one line, not blank.")],
+    body: Annotated[str, Field(description="Plain-text body, not blank.")],
+    html_body: Annotated[
+        str | None, Field(description="Optional HTML version of the same body.")
+    ] = None,
+    cc: Annotated[str | None, Field(description="Optional single CC email address.")] = None,
+    bcc: Annotated[str | None, Field(description="Optional single BCC email address.")] = None,
+) -> dict[str, Any]:
+    """Create a Gmail draft in the user's account. The draft is NOT sent.
+
+    Before calling this tool, show the user the To, Subject and body and get their OK.
+    Never invent a recipient. The draft appears in Gmail's Drafts folder, where the user
+    reviews and sends it themselves. If this tool returns OUTCOME_UNKNOWN, check Drafts
+    before calling it again.
+    """
+    detail = f"to={mask_email(to)} html={int(bool(html_body))}"
+    return _run_tool(
+        "create_gmail_draft",
+        lambda: gmail_service.create_gmail_draft(
+            to=to, subject=subject, body=body, html_body=html_body, cc=cc, bcc=bcc
+        ),
+        detail,
+    )
+
+
+def create_google_doc(
+    title: Annotated[str, Field(description="Document title: one line, not blank.")],
+    content: Annotated[str, Field(description="The document's full content.")],
+    folder_id: Annotated[
+        str | None,
+        Field(description="Optional Drive folder ID to put the document in."),
+    ] = None,
+) -> dict[str, Any]:
+    """Create a new Google Doc with this title and content in the user's Drive.
+
+    Before calling this tool, confirm the title and content with the user. Use
+    find_google_docs first when a document with this title may already exist.
+    """
+    detail = f"chars={len(content or '')} folder={int(bool(folder_id))}"
+    return _run_tool(
+        "create_google_doc",
+        lambda: docs_service.create_google_doc(title=title, content=content, folder_id=folder_id),
+        detail,
+    )
+
+
+def replace_google_doc_content(
+    document_id: Annotated[str, _DOC_ID_FIELD],
+    content: Annotated[str, Field(description="The new full content of the document.")],
+) -> dict[str, Any]:
+    """Replace ALL the content of an existing Google Doc with this content.
+
+    Everything in the document's body is deleted and replaced, in one update. Before
+    calling this tool, tell the user that the current content will be overwritten and get
+    their explicit yes.
+    """
+    detail = f"chars={len(content or '')}"
+    return _run_tool(
+        "replace_google_doc_content",
+        lambda: docs_service.replace_google_doc_content(document_id=document_id, content=content),
+        detail,
+    )
+
+
+def find_google_docs(
+    title: Annotated[str, Field(description="The exact document title to look for.")],
+) -> dict[str, Any]:
+    """Find Google Docs with exactly this title. Read-only.
+
+    Only documents this server created (or opened) are visible, because it has Drive
+    "drive.file" access rather than access to the whole Drive.
+    """
+    return _run_tool(
+        "find_google_docs",
+        lambda: docs_service.find_google_docs(title=title),
+        f"chars={len(title or '')}",
+    )
+
+
+for _tool in (create_google_doc, replace_google_doc_content):
+    _tool.__doc__ = f"{_tool.__doc__.rstrip()}\n\n    {_MARKDOWN_NOTE}\n"
+
+
 def create_server(**kwargs: Any) -> MCPServer:
-    """Build the MCP server with the two tools. kwargs pass through (e.g. HTTP auth)."""
+    """Build the MCP server with all tools. kwargs pass through (e.g. HTTP auth)."""
     server = MCPServer(name=SERVER_NAME, instructions=SERVER_INSTRUCTIONS, **kwargs)
     server.add_tool(send_email, title="Send email (Gmail)", annotations=_WRITE_TOOL)
+    server.add_tool(create_gmail_draft, title="Create Gmail draft", annotations=_WRITE_TOOL)
     server.add_tool(append_to_google_doc, title="Append to Google Doc", annotations=_WRITE_TOOL)
+    server.add_tool(create_google_doc, title="Create Google Doc", annotations=_WRITE_TOOL)
+    server.add_tool(
+        replace_google_doc_content, title="Replace Google Doc content", annotations=_REPLACE_TOOL
+    )
+    server.add_tool(find_google_docs, title="Find Google Docs by title", annotations=_READ_TOOL)
     return server
 
 
@@ -164,7 +278,7 @@ mcp = create_server()
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Google Workspace MCP server (Gmail send + Google Docs append).",
+        description="Google Workspace MCP server (Gmail send and drafts, Google Docs).",
         epilog="With no option, runs the MCP server over stdio for Claude Desktop.",
     )
     mode = parser.add_mutually_exclusive_group()

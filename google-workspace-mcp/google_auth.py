@@ -34,8 +34,12 @@ from errors import (
 log = logging.getLogger("gws_mcp.auth")
 
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+# Drafts only: create_gmail_draft. gmail.compose can also send, but no tool here sends a draft.
+GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
 DOCS_SCOPE = "https://www.googleapis.com/auth/documents"
-SCOPES = [GMAIL_SEND_SCOPE, DOCS_SCOPE]
+# Only files this app created: move a new doc into a folder, find docs by exact title.
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+SCOPES = [GMAIL_SEND_SCOPE, GMAIL_COMPOSE_SCOPE, DOCS_SCOPE, DRIVE_FILE_SCOPE]
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_CREDENTIALS_DIR = PROJECT_DIR / "credentials"
@@ -189,8 +193,8 @@ def get_credentials() -> Credentials:
             raise ToolFailure(
                 AUTH_REQUIRED,
                 f"The saved sign-in does not include every permission this server needs. Delete "
-                f"{path.name}, run {_AUTH_COMMAND}, and allow both Gmail send and Google Docs "
-                "access. Nothing was sent or changed.",
+                f"{path.name}, run {_AUTH_COMMAND}, and allow all the Gmail, Google Docs and Drive "
+                "access it asks for. Nothing was sent or changed.",
             )
 
         if not creds.valid:
@@ -289,6 +293,12 @@ def build_docs_client():
     return build("docs", "v1", http=_authorized_http(creds), cache_discovery=False)
 
 
+def build_drive_client():
+    """Drive v3 client (drive.file scope: only files this app created)."""
+    creds = get_credentials()
+    return build("drive", "v3", http=_authorized_http(creds), cache_discovery=False)
+
+
 # --- Terminal commands (--auth, --check) -------------------------------------------------
 
 
@@ -298,7 +308,7 @@ def _say(message: str = "") -> None:
 
 
 def run_consent_flow() -> Credentials:
-    """Open the browser for Google sign-in and return credentials that hold both scopes."""
+    """Open the browser for Google sign-in and return credentials that hold every scope."""
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     config = load_client_config()

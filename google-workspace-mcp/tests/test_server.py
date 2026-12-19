@@ -36,9 +36,16 @@ def text_of(result) -> str:
 # --- Discovery ------------------------------------------------------------------------------
 
 
-def test_exactly_two_tools_are_exposed():
+def test_exactly_these_tools_are_exposed():
     tools = {tool.name: tool for tool in run(_list_tools())}
-    assert set(tools) == {"send_email", "append_to_google_doc"}
+    assert set(tools) == {
+        "send_email",
+        "create_gmail_draft",
+        "append_to_google_doc",
+        "create_google_doc",
+        "replace_google_doc_content",
+        "find_google_docs",
+    }
 
 
 def test_send_email_schema():
@@ -150,7 +157,14 @@ async def _stdio_session(tmp_path):
 
 def test_server_runs_over_stdio_from_another_directory(tmp_path):
     tools, result = run(_stdio_session(tmp_path))
-    assert {tool.name for tool in tools} == {"send_email", "append_to_google_doc"}
+    assert {tool.name for tool in tools} == {
+        "send_email",
+        "create_gmail_draft",
+        "append_to_google_doc",
+        "create_google_doc",
+        "replace_google_doc_content",
+        "find_google_docs",
+    }
     assert result.is_error is True
     assert "[CLIENT_SECRET_MISSING]" in text_of(result)
     log = (tmp_path / "server.log").read_text(encoding="utf-8")

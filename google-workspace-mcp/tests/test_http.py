@@ -125,11 +125,18 @@ def test_mcp_with_wrong_token_is_rejected_and_no_tool_runs(client, monkeypatch):
     assert TOKEN not in response.text
 
 
-def test_mcp_with_token_lists_the_two_tools(client):
+def test_mcp_with_token_lists_the_tools(client):
     response = client.post("/mcp", headers=authed(), json=rpc("tools/list"))
     assert response.status_code == 200
     names = {tool["name"] for tool in response.json()["result"]["tools"]}
-    assert names == {"send_email", "append_to_google_doc"}
+    assert names == {
+        "send_email",
+        "create_gmail_draft",
+        "append_to_google_doc",
+        "create_google_doc",
+        "replace_google_doc_content",
+        "find_google_docs",
+    }
 
 
 def test_wrong_host_is_rejected(client):

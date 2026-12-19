@@ -7,7 +7,9 @@ A small local **MCP server** for **Claude Desktop**. It lets Claude do two thing
 | `send_email` | Sends a plain-text email from your Gmail account (one address each in To, Cc, Bcc). |
 | `append_to_google_doc` | Adds plain text as a new paragraph at the end of an existing Google Doc. Existing text is never changed. |
 
-It uses the official Gmail API and Google Docs API with Google OAuth 2.0, and asks for only two permissions: **send email** (`gmail.send`) and **Google Docs** (`documents`). It cannot read your inbox, delete anything or browse your Drive.
+It uses the official Gmail, Google Docs and Drive APIs with Google OAuth 2.0, and asks for four permissions: **send email** (`gmail.send`), **create drafts** (`gmail.compose`), **Google Docs** (`documents`) and **files this app created** (`drive.file`). It cannot read your inbox or browse the rest of your Drive.
+
+Since v2 it has six tools: `send_email` and `append_to_google_doc` (the original two), plus `create_gmail_draft`, `create_google_doc`, `replace_google_doc_content` and `find_google_docs`, which the Groww pulse uses to publish its weekly doc and draft (see [section 13](#13-tools-for-the-groww-pulse-v2)).
 
 Claude always shows you the exact email or text and asks for your confirmation before it calls a tool. Claude Desktop also asks you to approve each tool call.
 
@@ -38,7 +40,7 @@ Claude always shows you the exact email or text and asks for your confirmation b
 
 ```text
 google-workspace-mcp/
-├── server.py              # MCP server, the two tools, and the --auth / --check / --http modes
+├── server.py              # MCP server, the six tools, and the --auth / --check / --http modes
 ├── http_server.py         # hosted mode: Streamable HTTP, bearer-token auth, /healthz
 ├── google_auth.py         # OAuth: token load/refresh/save, sign-in flow, API clients
 ├── gmail_service.py       # email checks, MIME message, Gmail users.messages.send
@@ -106,7 +108,7 @@ You create your own small Google Cloud project so that the sign-in belongs to yo
    - **User support email** and **developer contact email**: your address.
    - **Audience / User type**: **External** (for a personal `@gmail.com` account). *Internal* only works inside a Google Workspace organisation.
 4. **Add yourself as a test user.** Under **Audience → Test users**, click **Add users** and enter the Google account you will use with Claude. Leave the publishing status as **Testing**.
-5. **(Optional) Declare the scopes.** Under **Data access**, add `https://www.googleapis.com/auth/gmail.send` and `https://www.googleapis.com/auth/documents`.
+5. **(Optional) Declare the scopes.** Under **Data access**, add `https://www.googleapis.com/auth/gmail.send`, `https://www.googleapis.com/auth/gmail.compose`, `https://www.googleapis.com/auth/documents` and `https://www.googleapis.com/auth/drive.file`. Also enable the **Google Drive API** in the project (next to Gmail and Docs).
 6. **Create the OAuth client.** Go to **Clients** (or **APIs & Services → Credentials → Create credentials → OAuth client ID**). Choose application type **Desktop app**, give it a name and click **Create**.
 7. **Download the JSON.** Click **Download JSON** and save the file as:
 
@@ -229,7 +231,7 @@ Set the same two environment variables in your terminal when you run `--auth` or
 ### 5.3 Restart and verify
 
 1. **Fully quit** Claude Desktop (on Windows, also right-click its tray icon → Quit) and open it again.
-2. In a chat, open the tools / connectors menu (the slider or plug icon in the message box). You should see **google-workspace** with **send_email** and **append_to_google_doc**.
+2. In a chat, open the tools / connectors menu (the slider or plug icon in the message box). You should see **google-workspace** with its six tools (**send_email**, **create_gmail_draft**, **append_to_google_doc**, **create_google_doc**, **replace_google_doc_content**, **find_google_docs**).
 3. If the server is missing or shows an error, see [Troubleshooting](#9-troubleshooting).
 
 ---
@@ -271,8 +273,8 @@ In `https://docs.google.com/document/d/1AbC...xyz/edit`, the ID is the part betw
 ### Limits (version 1)
 
 - One address in each of To, Cc and Bcc; bare addresses only (`alex@example.com`, not `Alex <alex@example.com>`).
-- Plain text only: no HTML, attachments, drafts, replies or forwards.
-- Append only: no creating, reading, searching, formatting or deleting documents.
+- `send_email` is plain text only: no HTML, attachments, replies or forwards. `create_gmail_draft` adds an optional HTML part, and never sends.
+- Documents: append, create, replace the whole body, and find by exact title. `find_google_docs` only sees docs this server created (`drive.file`). No reading or deleting documents.
 - Subject up to 998 characters, body up to 1,000,000 characters, appended text up to 100,000 characters.
 
 ---
@@ -307,7 +309,7 @@ On failure, Claude shows a message that starts with a code and says what to do n
 
 ## 8. Security notes and revoking access
 
-- **Least privilege:** only `gmail.send` and `documents` are requested. No inbox reading, no Drive access. (Because of this, the server cannot look up your own email address; the preview says "your authorised Google account".)
+- **Least privilege:** only `gmail.send`, `gmail.compose`, `documents` and `drive.file` are requested. No inbox reading, and Drive access only to files this server created. (Because of this, the server cannot look up your own email address; the preview says "your authorised Google account".)
 - **The sender is always you.** There is no "from" input.
 - **Secrets stay local.** `client_secret.json` and `token.json` live in `credentials/` (or the paths you set), are ignored by git, and are never included in tool results or logs. On macOS/Linux the token file is created readable by you only. On Windows, keep the project inside your own user folder.
 - **Logs** go to standard error, which Claude Desktop saves in its MCP log file. They never include email bodies, subjects, document text, full addresses, tokens or secrets.
@@ -520,10 +522,34 @@ claude mcp add --transport http google-workspace https://<name>.onrender.com/mcp
 
 For Claude Desktop, use the `mcp-remote` entry from 11.3 with this URL.
 
+### 12.5 After upgrading to v2 (new tools and permissions)
+
+v2 asks Google for two more permissions (`gmail.compose`, `drive.file`). The old token doesn't have them, so every tool answers `AUTH_REQUIRED` until you sign in again:
+
+1. Enable the **Google Drive API** in your Google Cloud project.
+2. On your PC: delete `credentials/token.json`, run `python server.py --auth`, and allow everything it asks for. `python server.py --check` lists the four scopes.
+3. On Render → **Environment**, replace `GOOGLE_TOKEN_JSON` with the new `token.json` content and save (this redeploys).
+4. Push the code to the standalone repo (Render auto-deploys `main`), then check `/healthz` and that the logs show the new commit.
+
 ### 12.4 Free plan notes
 
 - A free service **sleeps after about 15 minutes without requests**. The next request wakes it in about a minute, so the first tool call after a pause can time out. Retry it, or open `/healthz` in a browser first. A paid instance never sleeps.
   - **Careful with retries:** if a `send_email` call timed out, first check Gmail **Sent**, so the email is not sent twice.
 - Free instances have limited monthly hours. One service used now and then stays well inside them.
 - Maintenance is the same as 11.4: update `GOOGLE_TOKEN_JSON` under **Environment** when tools return `AUTH_REQUIRED`, and rotate `MCP_AUTH_TOKEN` if it leaks. Render redeploys after you save the variables.
+
+---
+
+## 13. Tools for the Groww pulse (v2)
+
+The Groww Weekly Review Pulse (`pulse publish` in the parent project) publishes through this server. It maps its operations to these tools in its `config/mcp.toml`:
+
+| Pulse operation | Tool | Notes |
+| --- | --- | --- |
+| `docs.search` | `find_google_docs(title)` | Exact title; only docs this server created. Prevents a duplicate doc after a lost reply. |
+| `docs.create` | `create_google_doc(title, content, folder_id?)` | Markdown headings, bullets, bold and italic become Docs formatting. |
+| `docs.update` | `replace_google_doc_content(document_id, content)` | Replaces the whole body in one atomic update. |
+| `gmail.create_draft` | `create_gmail_draft(to, subject, body, html_body?)` | Plain text plus optional HTML. **Never sends.** |
+
+The pulse never maps `send_email` (it refuses any tool with "send" in its name). It calls the hosted server with `Authorization: Bearer <MCP_AUTH_TOKEN>`, reading the token from its own `.env`.
 
