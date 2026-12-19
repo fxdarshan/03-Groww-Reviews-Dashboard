@@ -75,6 +75,7 @@
 | PII-17 | A real export is accidentally placed in `tests/fixtures/` | Fixtures must start with a `# SYNTHETIC` header. `pulse audit` and CI fail on any fixture without it. | `pulse audit`, CI | 0, 1 |
 | PII-18 | Review text sent to the LLM API | Only **scrubbed** text, from the database, is ever sent. Raw rows never reach the LLM client. | `llm/client.py` | 2 |
 | PII-19 | The model writes a name or identifier into a summary or action | The output PII lint catches pattern matches. The name heuristic from PII-05 also runs on model-written text. | `validate.py` | 3 |
+| PII-20 | `manifest.json` holds the link to our own published Google Doc | The audit allows a Google Docs link in the manifest's `doc_url` field only. Any other link, field or file is still reported. | `privacy/audit.py` | 5 |
 
 ---
 

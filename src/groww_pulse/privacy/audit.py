@@ -6,6 +6,7 @@ found, never the matched text, so the report itself is safe to share.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
@@ -17,6 +18,10 @@ from groww_pulse.store.db import iter_review_texts
 OUTPUT_SUFFIXES = (".md", ".html", ".txt", ".json", ".eml")
 FIXTURE_SUFFIXES = (".csv",)
 SYNTHETIC_MARKER = "# SYNTHETIC"
+# The link to our own published Doc, which `publish` saves in manifest.json (PII-20).
+_OWN_DOC_LINK = re.compile(
+    r'"doc_url": "https://docs\.google\.com/document/d/[\w-]+/edit(?:\?usp=[\w-]+)?"'
+)
 
 
 @dataclass(frozen=True)
@@ -47,7 +52,10 @@ def audit_outputs(out_dir: Path) -> tuple[int, list[Finding]]:
         if not path.is_file() or path.suffix.lower() not in OUTPUT_SUFFIXES:
             continue
         checked += 1
-        kinds = Counter(h.kind for h in lint(path.read_text(encoding="utf-8", errors="replace")))
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if path.name == "manifest.json":
+            text = _OWN_DOC_LINK.sub('"doc_url": null', text)
+        kinds = Counter(h.kind for h in lint(text))
         if kinds:
             findings.append(Finding(path.as_posix(), kinds))
     return checked, findings

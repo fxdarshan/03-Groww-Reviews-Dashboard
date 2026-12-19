@@ -444,7 +444,7 @@ Tune the `compose` prompt and bump its version if not.
 - **Lock (`lock.py`):** an operating-system lock on `data/.lock` for every writing command, released automatically on a crash. This replaces the 2-hour stale-lock rule.
 - **Observability (`runlog.py`):** `data/logs/runs.jsonl`, classify and compose usage in the manifest, and the `Run summary:` line.
 - **Schedule:** `scripts/schedule_weekly.ps1` (register, `-Preview`, `-Status`, `-Remove`) and `scripts/run_weekly.ps1`. **Not registered yet:** waiting for the human check of the first published note.
-- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 364 with the Groq tests.
+- **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 365 with the Groq tests.
 - **Groq (2026-12-19):** free-plan client with a daily token budget, pacing from the rate-limit headers, and classification that saves each request and resumes after a limit (architecture §8.7). Covered by `tests/test_groq.py`.
 - **First real run (2026-12-19), published as a Google Doc and Gmail draft the same day:**
   - `pulse eval classify` on Groq: **99%** (112 of 113 synthetic labelled reviews; target 85%).

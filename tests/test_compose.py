@@ -790,6 +790,19 @@ def test_compose_week_writes_outputs_and_run(tmp_path, db, world):
     assert audit_outputs(settings.paths.out_dir)[1] == []
 
 
+def test_PII_20_audit_allows_only_our_own_doc_link_in_the_manifest(tmp_path):
+    link = "https://docs.google.com/document/d/abc-123_X/edit"
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(f'{{"doc_url": "{link}"}}', encoding="utf-8")
+    assert audit_outputs(tmp_path) == (1, [])
+    for bad in (f'{{"note": "{link}"}}', '{"doc_url": "https://example.com/u/1"}'):
+        manifest.write_text(bad, encoding="utf-8")
+        assert len(audit_outputs(tmp_path)[1]) == 1
+    manifest.unlink()
+    (tmp_path / "pulse.md").write_text(f'"doc_url": "{link}"', encoding="utf-8")
+    assert len(audit_outputs(tmp_path)[1]) == 1
+
+
 def test_failed_run_removes_stale_note(tmp_path, db, world):
     settings = make_settings(tmp_path)
     out = settings.paths.out_dir / "2026-W48"
