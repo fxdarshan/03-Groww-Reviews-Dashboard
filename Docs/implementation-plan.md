@@ -14,7 +14,7 @@
 | 1 | Ingest, privacy and store | M1 | 3 days | Done (2026-12-05): 10,761 real reviews over 12 weeks, audit clean |
 | 2 | Themes and classification | M2 | 4 days | Built and tested offline (2026-12-05); the real run waits on Anthropic credentials and theme approval |
 | 3 | Rank, quotes, compose and validate | M3 | 4 days | Built and tested offline (2026-12-06); the real pulse waits on the Phase 2 real run (Anthropic credentials, theme approval, classify) |
-| 4 | Publish through MCP | M4 | 3 days | Built and tested offline against stub MCP servers (2026-12-13); the real publish waits on choosing Docs and Gmail MCP servers (Decision 3) and on the first validated real pulse |
+| 4 | Publish through MCP | M4 | 3 days | Built and tested offline against stub MCP servers (2026-12-13); the Render MCP server is live (2026-12-19); the real publish waits on the first validated real pulse |
 | 5 | Schedule and hardening | M5 | 2 days | Not started |
 | 6 | Later (optional) | — | — | Not planned for v1 |
 
@@ -408,7 +408,7 @@ Tune the `compose` prompt and bump its version if not.
   - A re-compose keeps the week's doc and draft ids.
 - **Tests:** 28 in `tests/test_publish.py` against in-memory stub MCP servers built with the `mcp` SDK (PUB-01..12, the Gmail-failure re-run, custom mappings, and a scan for Google secrets), plus the CLI and an end-to-end `pulse run --dry-run`. The suite is at 288.
 - **Server chosen (2026-12-19, Decision 3):** this repo's `google-workspace-mcp/`, upgraded to v2 with `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and `create_gmail_draft` (Markdown becomes Docs headings and bold), and hosted on Render. `config/mcp.example.toml` maps all four operations to it. `[servers.x] bearer_token_env` names the `.env` variable holding the server's token (sent as `Authorization: Bearer`, https or localhost only), `timeout_seconds` (default 120) covers Render's cold start, and a 401 gets a "check the token" hint. Checked live against the server running locally in HTTP mode: the right token connects and finds every mapped tool; a wrong one is refused with the hint.
-- **Still to do (exit criteria):** redeploy the server with v2, sign in to Google again for the two new scopes and update `GOOGLE_TOKEN_JSON` on Render (server README §12.5), put `PULSE_MCP_TOKEN` in `.env`, then one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
+- **Still to do (exit criteria):** (server v2 is live on Render with the new Google sign-in since 2026-12-19, checked with a read-only title search) put `PULSE_MCP_TOKEN` in `.env`, then one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
 
 ### Exit criteria (M4)
 

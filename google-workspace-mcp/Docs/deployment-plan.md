@@ -409,7 +409,7 @@ Keep `numReplicas: 1`. Several replicas would each refresh the Google access tok
 | **D4. Smoke test** | §10 checklist against the service URL | All checks pass with a test recipient and a throwaway Doc | Items 1–4, 6 pass; 5, 7–10 to do |
 | **D5. Switch clients** | Point Claude Desktop (via `mcp-remote`) and/or Claude Code at the remote URL; remove the local entry if no longer wanted | Both tools work from Claude with confirmation prompts | Claude Code done; Claude Desktop to do |
 | **D6. Docs** | Update architecture.md (HTTP mode, auth, env credentials), README (remote setup), this file's status | Docs match what is deployed | Done |
-| **D7. Pulse tools (v2)** | Add `create_gmail_draft`, `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and the `gmail.compose` + `drive.file` scopes; enable the Drive API; re-run `--auth`; update `GOOGLE_TOKEN_JSON` on Render; push to the standalone repo | `--check` lists four scopes; `pulse publish --dry-run`, then one real publish, create a doc and a draft through the Render URL | Code done 2026-12-19; re-auth and redeploy to do (README §12.5) |
+| **D7. Pulse tools (v2)** | Add `create_gmail_draft`, `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and the `gmail.compose` + `drive.file` scopes; enable the Drive API; re-run `--auth`; update `GOOGLE_TOKEN_JSON` on Render; push to the standalone repo | `--check` lists four scopes; `pulse publish --dry-run`, then one real publish, create a doc and a draft through the Render URL | Deployed and re-authorised 2026-12-19: the live server lists all the tools and `find_google_docs` reaches Drive. First real doc and draft to do |
 
 ---
 
