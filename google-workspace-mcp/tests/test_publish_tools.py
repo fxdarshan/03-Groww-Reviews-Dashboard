@@ -60,6 +60,25 @@ def test_utf16_offsets_after_an_emoji():
     assert text == "🙂 bold"
 
 
+def test_markdown_links_become_doc_links_only_for_https():
+    url = "https://docs.google.com/document/d/a_b-c_d/edit"
+    text, styles = docs_service.markdown_to_doc(
+        f"- [2026-W50]({url}) (7 Dec)\n\\[not\\](https://x.test)\n[no](http://x.test)"
+    )
+    assert text.split("\n") == [
+        "• 2026-W50 (7 Dec)",
+        "[not](https://x.test)",
+        "[no](http://x.test)",
+    ]
+    assert styles == [("link", 2, 10, url)]
+    requests = docs_service._content_requests(f"[2026-W50]({url})")
+    assert requests[-1]["updateTextStyle"] == {
+        "range": {"startIndex": 1, "endIndex": 9},
+        "textStyle": {"link": {"url": url}},
+        "fields": "link",
+    }
+
+
 # --- create_google_doc -----------------------------------------------------------------------
 
 

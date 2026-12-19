@@ -168,8 +168,8 @@ _DOC_ID_FIELD = Field(
     "https://docs.google.com/document/d/DOCUMENT_ID/edit. A full Docs URL also works."
 )
 _MARKDOWN_NOTE = (
-    "Simple Markdown is formatted: #, ## and ### headings, '-' bullets, **bold** and "
-    "_italic_. Anything else is inserted as written."
+    "Simple Markdown is formatted: #, ## and ### headings, '-' bullets, **bold**, "
+    "_italic_ and [text](https://...) links. Anything else is inserted as written."
 )
 
 

@@ -547,7 +547,7 @@ The Groww Weekly Review Pulse (`pulse publish` in the parent project) publishes 
 | Pulse operation | Tool | Notes |
 | --- | --- | --- |
 | `docs.search` | `find_google_docs(title)` | Exact title; only docs this server created. Prevents a duplicate doc after a lost reply. |
-| `docs.create` | `create_google_doc(title, content, folder_id?)` | Markdown headings, bullets, bold and italic become Docs formatting. |
+| `docs.create` | `create_google_doc(title, content, folder_id?)` | Markdown headings, bullets, bold, italic and `https` links become Docs formatting. |
 | `docs.update` | `replace_google_doc_content(document_id, content)` | Replaces the whole body in one atomic update. |
 | `gmail.create_draft` | `create_gmail_draft(to, subject, body, html_body?)` | Plain text plus optional HTML. **Never sends.** |
 

@@ -804,7 +804,7 @@ If this server is later reused for the pulse, those two tools would be a deliber
 | `replace_google_doc_content` | `documents.get`, then one `batchUpdate` (delete body, insert, style) | Atomic: the doc is either fully replaced or unchanged. Annotated destructive and idempotent. |
 | `find_google_docs` | `drive.files.list` with an exact `name` query | Read-only. Sees only files this app created (`drive.file`). |
 
-- **Formatting:** create and replace turn simple Markdown into Docs styles (`#`–`###` headings, `-` bullets as "•", `**bold**`, `_italic_`, backslash escapes). Indexes are counted in UTF-16 code units, as the Docs API does, so emoji don't shift the styles.
+- **Formatting:** create and replace turn simple Markdown into Docs styles (`#`–`###` headings, `-` bullets as "•", `**bold**`, `_italic_`, `[text](https://...)` links, backslash escapes). Indexes are counted in UTF-16 code units, as the Docs API does, so emoji don't shift the styles.
 - **Scopes** grow from two to four: `gmail.compose` (drafts) and `drive.file` (only files this app created). Existing tokens lack them, so the server answers `AUTH_REQUIRED` until `--auth` is run again and `GOOGLE_TOKEN_JSON` is updated (README §12.5).
 - **Errors** reuse §8: no retries, `OUTCOME_UNKNOWN` for ambiguous writes, `NOT_FOUND` for a deleted doc (the pulse then creates a new one).
 - **Rules:** the pulse only maps the four tools above, refuses any mapped tool whose name contains "send", and sends no review text beyond the validated note.

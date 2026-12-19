@@ -162,7 +162,10 @@ DOC_MIME = "application/vnd.google-apps.document"
 
 _HEADING = re.compile(r"^(#{1,3})\s+(.*)$")
 _BULLET = re.compile(r"^[-*]\s+(.*)$")
-_INLINE = re.compile(r"\*\*(.+?)\*\*|(?<![\w\\])_(.+?)_(?!\w)")
+_INLINE = re.compile(
+    r"\*\*(.+?)\*\*|(?<![\w\\])_(.+?)_(?!\w)"
+    r"|(?<!\\)\[((?:\\.|[^\[\]\\])+)\]\((https://[^\s()]+)\)"
+)
 _ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>~])")
 _HEADING_STYLES = {1: "HEADING_1", 2: "HEADING_2", 3: "HEADING_3"}
 
@@ -183,8 +186,9 @@ def markdown_to_doc(markdown: str) -> tuple[str, list[tuple[str, int, int, str]]
     """Turn simple Markdown into plain text plus style ranges (UTF-16 offsets from 0).
 
     Handles what the pulse uses: `#`/`##`/`###` headings, `-` bullets (shown as "•"),
-    `**bold**`, `_italic_` and backslash escapes. Anything else is kept as written.
-    Ranges are ("paragraph", start, end, HEADING_n) or ("bold"|"italic", start, end, "").
+    `**bold**`, `_italic_`, `[text](https://...)` links and backslash escapes. Anything else is kept as written.
+    Ranges are ("paragraph", start, end, HEADING_n) ("bold"|"italic", start, end, "")
+    or ("link", start, end, url).
     """
     out: list[str] = []
     styles: list[tuple[str, int, int, str]] = []
@@ -204,9 +208,10 @@ def markdown_to_doc(markdown: str) -> tuple[str, list[tuple[str, int, int, str]]
             plain = _ESCAPED.sub(r"\1", line[cursor : token.start()])
             out.append(plain)
             pos += _units(plain)
-            inner = _ESCAPED.sub(r"\1", token.group(1) or token.group(2))
-            kind = "bold" if token.group(1) is not None else "italic"
-            styles.append((kind, pos, pos + _units(inner), ""))
+            inner = _ESCAPED.sub(r"\1", token.group(1) or token.group(2) or token.group(3))
+            url = token.group(4) or ""
+            kind = "link" if url else "bold" if token.group(1) is not None else "italic"
+            styles.append((kind, pos, pos + _units(inner), url))
             out.append(inner)
             pos += _units(inner)
             cursor = token.end()
@@ -242,7 +247,7 @@ def _content_requests(markdown: str) -> list[dict]:
             "updateTextStyle": {
                 "range": {"startIndex": 1, "endIndex": end},
                 "textStyle": {"bold": False, "italic": False},
-                "fields": "bold,italic",
+                "fields": "bold,italic,link",
             }
         },
     ]
@@ -261,8 +266,9 @@ def _content_requests(markdown: str) -> list[dict]:
                 }
             )
         else:
+            style = {"link": {"url": value}} if kind == "link" else {kind: True}
             requests.append(
-                {"updateTextStyle": {"range": rng, "textStyle": {kind: True}, "fields": kind}}
+                {"updateTextStyle": {"range": rng, "textStyle": style, "fields": kind}}
             )
     return requests
 
