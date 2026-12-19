@@ -443,16 +443,16 @@ Tune the `compose` prompt and bump its version if not.
 - **Publishing** goes through this repo's Google Workspace MCP server on Render: `find_google_docs`, `create_google_doc`, `replace_google_doc_content` and `create_gmail_draft`. The pipeline is the MCP client and stays on this machine with its database.
 - **Lock (`lock.py`):** an operating-system lock on `data/.lock` for every writing command, released automatically on a crash. This replaces the 2-hour stale-lock rule.
 - **Observability (`runlog.py`):** `data/logs/runs.jsonl`, classify and compose usage in the manifest, and the `Run summary:` line.
-- **Schedule:** `scripts/schedule_weekly.ps1` (register, `-Preview`, `-Status`, `-Remove`) and `scripts/run_weekly.ps1`. **Not registered yet:** it would fail every Monday until the first real run works.
+- **Schedule:** `scripts/schedule_weekly.ps1` (register, `-Preview`, `-Status`, `-Remove`) and `scripts/run_weekly.ps1`. **Not registered yet:** waiting for the human check of the first published note.
 - **Tests:** 31 in `tests/test_run.py`, covering every row of the failure table, plus the lock (including a killed process), a full disk and a wrong clock. The suite is at 364 with the Groq tests.
 - **Groq (2026-12-19):** free-plan client with a daily token budget, pacing from the rate-limit headers, and classification that saves each request and resumes after a limit (architecture §8.7). Covered by `tests/test_groq.py`.
-- **First real run (2026-12-19), nothing published:**
+- **First real run (2026-12-19), published as a Google Doc and Gmail draft the same day:**
   - `pulse eval classify` on Groq: **99%** (112 of 113 synthetic labelled reviews; target 85%).
   - 2026-W50 composed and validated: 831 reviews, 108 analysed, 167 words, audit clean.
   - Tokens: about 55,000 to classify 542 reviews, then 7,500 to 23,000 to write a note. Expect 20,000 to 35,000 in a normal week.
   - `pulse themes check` flags three rows against the 12-week reference (which used a keyword proxy): `ease_of_use` 29% (reference 14%), `money_account` 12% (24%), unassigned 8% (14%). Reading the W50 reviews showed some short generic praise counted as `ease_of_use`, so that share is probably a little high. Open: tighten that rule in a taxonomy v2.
   - Fixed on the way: a crash when Windows output is piped, empty replies caused by reasoning using the whole output allowance, summaries built on one unusual review (CMP-11), and quotes cut mid-sentence (QTE-17).
-- **Still to do (exit criteria):** a real `draft_recipient`, the human check of the first note, its publish, then register the schedule and watch two Mondays.
+- **Still to do (exit criteria):** the human check of the first published Doc and draft, then register the schedule and watch two Mondays.
 
 ### Exit criteria (M5)
 
