@@ -30,7 +30,8 @@ def test_version():
     assert __version__ in result.output
 
 
-def test_publish_without_a_composed_week_fails_clearly(tmp_path):
+def test_publish_without_a_composed_week_fails_clearly(tmp_path, monkeypatch):
+    monkeypatch.setenv("PULSE_MCP_TOKEN", "test-token-" + "x" * 32)  # mcp.example.toml names it
     config = tmp_path / "config"
     config.mkdir()
     data = (tmp_path / "data").as_posix()
