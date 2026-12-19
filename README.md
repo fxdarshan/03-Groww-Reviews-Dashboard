@@ -90,10 +90,11 @@ Each command prints its Claude token usage and an estimated cost.
 
 **Mode B (headless, `pulse publish`):**
 
-1. Pick Google Docs and Gmail MCP servers that offer *create document*, *update document* and *create draft* tools (a *search* tool is optional but prevents duplicate docs). Set up their Google auth in their own config, with draft-only Gmail scopes where possible.
-2. Copy `config/mcp.example.toml` to `config/mcp.toml` (git-ignored). Set each server's `stdio` command or `http` URL, and map our operations to the servers' tool names. If a server's argument names differ from the defaults, add `args`; if ids sit somewhere unusual in its reply, add `result` (both are explained in the example file).
-3. Add `[publish] draft_recipient = "you+pulse@example.com"` to `config/settings.toml`.
-4. Check without side effects, then publish:
+1. The default server is this repo's own `google-workspace-mcp/` (v2), hosted on Render at `https://mcp-server-groww-reviews-dashboard.onrender.com/mcp`. It offers `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and `create_gmail_draft`. After upgrading it to v2, sign in to Google again and update `GOOGLE_TOKEN_JSON` on Render (its README §12.5). Any other Docs and Gmail MCP servers work too if they offer create doc, update doc and create draft tools.
+2. Copy `config/mcp.example.toml` to `config/mcp.toml` (git-ignored). The example is already mapped to the Render server. For other servers, set the `stdio` command or `http` URL and map our operations to their tool names; add `args` or `result` if their argument names or reply shapes differ (explained in the example file).
+3. Put the server's bearer token in `.env` as `PULSE_MCP_TOKEN=...` (the same value as `MCP_AUTH_TOKEN` on Render). `mcp.toml` holds only the variable's name, and the token is sent only over https.
+4. Add `[publish] draft_recipient = "you+pulse@example.com"` to `config/settings.toml`.
+5. Check without side effects, then publish (the first call after Render has been idle can take about a minute):
 
 ```
 uv run pulse publish --week 2026-W48 --dry-run   # pre-flight: settings, mapping, PII lint

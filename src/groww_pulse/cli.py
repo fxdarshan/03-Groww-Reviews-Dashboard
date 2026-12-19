@@ -430,6 +430,7 @@ def publish(
         settings = _settings(ctx)
         target = parse_week(week, _today(settings))
         mcp = load_mcp_config(ctx.obj["config_dir"] / "mcp.toml")
+        _load_env()  # bearer tokens for hosted MCP servers live in .env
         with _database(settings) as conn:
             report = publish_week(
                 settings,

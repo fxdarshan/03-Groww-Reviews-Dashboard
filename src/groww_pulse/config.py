@@ -183,6 +183,12 @@ class McpServer(_Strict):
     command: str | None = None
     args: list[str] = []
     url: str | None = None
+    # http only: the NAME of the environment variable (usually set in .env) that holds the
+    # server's bearer token. The token itself never goes in mcp.toml.
+    bearer_token_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{1,63}$")
+    # http only: connect and connect-read timeout; a free Render service can take about a
+    # minute to wake up.
+    timeout_seconds: float = Field(default=120, gt=0, le=600)
 
     @model_validator(mode="after")
     def _transport_fields(self) -> McpServer:
@@ -190,6 +196,12 @@ class McpServer(_Strict):
             raise ValueError("stdio servers need a 'command'")
         if self.transport == "http" and not self.url:
             raise ValueError("http servers need a 'url'")
+        if self.transport == "stdio" and self.bearer_token_env:
+            raise ValueError("bearer_token_env only applies to http servers")
+        if self.url and self.bearer_token_env and not self.url.startswith("https://"):
+            host = self.url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+            if host not in ("localhost", "127.0.0.1", "[::1]"):
+                raise ValueError("a bearer token must only be sent over https (or to localhost)")
         return self
 
 

@@ -821,6 +821,7 @@ def test_cli_run_until_validate_dry_run(tmp_path, monkeypatch):
         (Path(__file__).parents[1] / "config" / "mcp.example.toml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
+    monkeypatch.setenv("PULSE_MCP_TOKEN", "test-token-" + "x" * 32)  # mcp.example.toml names it
     result = CliRunner().invoke(cli.app, ["--config-dir", str(config), "run", "--dry-run"])
     assert result.exit_code == 0, result.output
     assert "pre-flight passed" in result.output and "No MCP calls were made." in result.output

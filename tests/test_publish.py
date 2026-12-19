@@ -534,3 +534,74 @@ def test_cli_publish_reports_errors_cleanly(tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert "Error: docs.create (create_document) failed:" in result.output
     assert "quota exhausted" in result.output
+
+
+# --- hosted servers: bearer token and timeout ---------------------------------------------------
+
+
+def hosted_config(**server: Any) -> McpConfig:
+    config = mcp_config()
+    data = config.model_dump()
+    data["servers"]["docs"] = {
+        "transport": "http",
+        "url": "https://gws.example.onrender.com/mcp",
+        "bearer_token_env": "PULSE_MCP_TOKEN",
+        **server,
+    }
+    return McpConfig.model_validate(data)
+
+
+def test_missing_bearer_token_fails_in_preflight(tmp_path, monkeypatch):
+    composed(tmp_path)
+    monkeypatch.delenv("PULSE_MCP_TOKEN", raising=False)
+    stub = Stub()
+    with pytest.raises(PublishError, match="PULSE_MCP_TOKEN"):
+        run(tmp_path, stub, hosted_config(), dry_run=True)
+    assert stub.calls == []
+
+
+def test_bearer_token_goes_in_the_authorization_header(monkeypatch):
+    from contextlib import AsyncExitStack
+
+    import anyio
+
+    seen: dict[str, Any] = {}
+    real = mcp_client.create_mcp_http_client
+
+    def capture(headers=None, timeout=None, auth=None):
+        seen.update(headers=headers, timeout=timeout)
+        return real(headers=headers, timeout=timeout)
+
+    monkeypatch.setattr(mcp_client, "create_mcp_http_client", capture)
+    monkeypatch.setenv("PULSE_MCP_TOKEN", "t" * 40)
+    server = hosted_config(timeout_seconds=90).servers["docs"]
+
+    async def go():
+        async with AsyncExitStack() as stack:
+            return await mcp_client.open_target("docs", server, stack)
+
+    anyio.run(go)
+    assert seen["headers"] == {"Authorization": "Bearer " + "t" * 40}
+    assert seen["timeout"].connect == 90
+
+
+@pytest.mark.parametrize(
+    ("server", "message"),
+    [
+        ({"url": "http://gws.example.com/mcp"}, "https"),
+        ({"bearer_token_env": "lower_case"}, "pattern"),
+    ],
+)
+def test_bearer_token_config_rules(server, message):
+    with pytest.raises(ValueError, match=message):
+        hosted_config(**server)
+    stdio = {"transport": "stdio", "command": "x", "bearer_token_env": "PULSE_MCP_TOKEN"}
+    with pytest.raises(ValueError, match="only applies to http"):
+        McpConfig.model_validate(
+            {**mcp_config().model_dump(), "servers": {"docs": stdio, "gmail": stdio}}
+        )
+
+
+def test_localhost_http_with_a_token_is_allowed():
+    config = hosted_config(url="http://127.0.0.1:8000/mcp")
+    assert config.servers["docs"].bearer_token_env == "PULSE_MCP_TOKEN"

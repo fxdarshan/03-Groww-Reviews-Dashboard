@@ -41,7 +41,7 @@ These come from architecture §15. Each one has a phase that can't start, or can
 | 2 | Implementation language | Phase 0 | Python 3.12 |
 | 1 | How to get Play Store reviews without owner access | Phase 1 (real data) | **Settled 2026-12-05:** the `play_public` listing reader (architecture §5.2); `file_import` stays available |
 | 6 | Hindi and Hinglish handling | Phase 2 | **Settled 2026-12-05:** analyse English reviews with more than 8 words only (architecture §8.0) |
-| 3 | Which Google Docs and Gmail MCP servers, Mode A or B | Phase 4 | Mode A for the demo, Mode B for scheduled runs |
+| 3 | Which Google Docs and Gmail MCP servers, Mode A or B | Phase 4 | **Settled 2026-12-19:** this repo's `google-workspace-mcp` (v2) hosted on Render, Mode B (`pulse publish`); Mode A stays available for demos |
 | 4 | One doc per week or one living doc | Phase 4 | One doc per week |
 | 5 | Draft recipient alias | Phase 4 | Personal alias in `settings.toml`, not committed if personal |
 | 7 | When to add App Store reviews | After Phase 5 | Deferred |
@@ -407,7 +407,8 @@ Tune the `compose` prompt and bump its version if not.
   - Rate limits and 5xx get 3 retries with backoff; auth-style errors get a re-authenticate hint and no retry.
   - A re-compose keeps the week's doc and draft ids.
 - **Tests:** 28 in `tests/test_publish.py` against in-memory stub MCP servers built with the `mcp` SDK (PUB-01..12, the Gmail-failure re-run, custom mappings, and a scan for Google secrets), plus the CLI and an end-to-end `pulse run --dry-run`. The suite is at 288.
-- **Still to do (exit criteria):** choose the Docs and Gmail MCP servers (Decision 3). The servers must offer create and update document and create draft tools; the separate `google-workspace-mcp` POC only offers send-email and append-to-doc, so it doesn't fit as is. Then do one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
+- **Server chosen (2026-12-19, Decision 3):** this repo's `google-workspace-mcp/`, upgraded to v2 with `create_google_doc`, `replace_google_doc_content`, `find_google_docs` and `create_gmail_draft` (Markdown becomes Docs headings and bold), and hosted on Render. `config/mcp.example.toml` maps all four operations to it. `[servers.x] bearer_token_env` names the `.env` variable holding the server's token (sent as `Authorization: Bearer`, https or localhost only), `timeout_seconds` (default 120) covers Render's cold start, and a 401 gets a "check the token" hint. Checked live against the server running locally in HTTP mode: the right token connects and finds every mapped tool; a wrong one is refused with the hint.
+- **Still to do (exit criteria):** redeploy the server with v2, sign in to Google again for the two new scopes and update `GOOGLE_TOKEN_JSON` on Render (server README §12.5), put `PULSE_MCP_TOKEN` in `.env`, then one real publish once the first real pulse is validated (Phases 2–3 real run, blocked on `ANTHROPIC_API_KEY`).
 
 ### Exit criteria (M4)
 

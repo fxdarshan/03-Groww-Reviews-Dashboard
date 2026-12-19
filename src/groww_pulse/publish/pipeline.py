@@ -32,7 +32,7 @@ from groww_pulse.config import McpConfig, Settings
 from groww_pulse.privacy.scrub import lint
 from groww_pulse.publish.docs import DocResult, publish_doc
 from groww_pulse.publish.gmail import DraftResult, create_draft, email_html, email_text
-from groww_pulse.publish.mcp_client import McpTools, PublishError, Target
+from groww_pulse.publish.mcp_client import McpTools, PublishError, Target, bearer_token
 
 
 @dataclass
@@ -84,6 +84,10 @@ def preflight(settings: Settings, mcp: McpConfig, week: str) -> PublishPlan:
         raise PublishError(f"{md_path} or {html_path.name} is missing; re-run `pulse compose`.")
     markdown = md_path.read_text(encoding="utf-8")
     html = html_path.read_text(encoding="utf-8")
+
+    used = {b.server for b in mcp.tools.values()}
+    for name in sorted(used):
+        bearer_token(name, mcp.servers[name])  # a missing token fails here, before any call
 
     uses_folder = any("$folder_id" in b.args.values() for b in mcp.tools.values())
     if uses_folder and not settings.publish.drive_folder_id:

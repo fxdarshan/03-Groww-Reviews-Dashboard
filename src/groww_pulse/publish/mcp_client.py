@@ -11,13 +11,16 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack
 from typing import Any
 
 import anyio
+import httpx2
 from mcp import Client, StdioServerParameters
+from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
 from groww_pulse.config import McpConfig, McpServer, ToolBinding
 
@@ -53,12 +56,46 @@ def is_send_tool(name: str) -> bool:
     return "send" in name.lower()
 
 
-def target_for(server: McpServer) -> Target:
+def bearer_token(name: str, server: McpServer) -> str | None:
+    """The token from the environment variable the config names (PUB-01 when missing)."""
+    if not server.bearer_token_env:
+        return None
+    token = os.environ.get(server.bearer_token_env, "").strip()
+    if not token:
+        raise PublishError(
+            f"The '{name}' MCP server needs a bearer token in the environment variable "
+            f"{server.bearer_token_env} (put it in .env). Nothing was published."
+        )
+    return token
+
+
+async def open_target(
+    name: str,
+    server: McpServer,
+    stack: AsyncExitStack,
+    statuses: dict[str, int] | None = None,
+) -> Target:
+    """How to reach a configured server. HTTP gets the bearer header and a long timeout.
+
+    `statuses` records the last HTTP error status per server: the SDK reports a 401 only
+    as a generic error, and the status is what tells a wrong token from a down server.
+    """
     if server.transport == "stdio":
         assert server.command is not None
         return StdioServerParameters(command=server.command, args=list(server.args))
     assert server.url is not None
-    return server.url
+    token = bearer_token(name, server)
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    timeout = httpx2.Timeout(server.timeout_seconds, read=max(server.timeout_seconds, 300))
+    http = await stack.enter_async_context(create_mcp_http_client(headers=headers, timeout=timeout))
+    if statuses is not None:
+
+        async def record(response: httpx2.Response) -> None:
+            if response.status_code >= 400:
+                statuses[name] = response.status_code
+
+        http.event_hooks["response"] = [*http.event_hooks.get("response", []), record]
+    return streamable_http_client(server.url, http_client=http)
 
 
 class McpTools:
@@ -84,18 +121,36 @@ class McpTools:
         self._stack = AsyncExitStack()
         self._clients: dict[str, Client] = {}
         self.calls: list[str] = []  # operations called, in order (for reports and tests)
+        self._statuses: dict[str, int] = {}
 
     async def __aenter__(self) -> McpTools:
         try:
             for name in sorted({b.server for b in self.config.tools.values()}):
-                target = self._targets.get(name) or target_for(self.config.servers[name])
+                server = self.config.servers[name]
+                target = self._targets.get(name)
                 try:
+                    if target is None:
+                        target = await open_target(name, server, self._stack, self._statuses)
                     client = await self._stack.enter_async_context(Client(target))
                     tools = await _all_tools(client)
+                except PublishError:
+                    raise
                 except Exception as exc:  # PUB-02: not running, refused, bad URL
+                    brief = _brief(exc)
+                    status = self._statuses.get(name)
+                    if status:
+                        brief = f"HTTP {status}; {brief}"
+                    hint = "start the server and re-run `pulse publish`"
+                    if status in (401, 403) or re.search(
+                        r"\b401\b|unauthori[sz]ed", brief, re.IGNORECASE
+                    ):
+                        hint = (
+                            f"check that {server.bearer_token_env or 'the bearer token variable'} "
+                            "matches the server's MCP_AUTH_TOKEN"
+                        )
                     raise PublishError(
-                        f"Couldn't connect to the '{name}' MCP server ({_brief(exc)}). Nothing "
-                        "was published; start the server and re-run `pulse publish`."
+                        f"Couldn't connect to the '{name}' MCP server ({brief}). Nothing was "
+                        f"published; {hint}."
                     ) from None
                 self._clients[name] = client
                 missing = sorted(
