@@ -41,7 +41,7 @@ from groww_pulse.analyze.rank import RankError
 from groww_pulse.analyze.reference import check_shares, load_reference
 from groww_pulse.analyze.refresh import compare, describe
 from groww_pulse.analyze.trends import TrendError, load_trends
-from groww_pulse.analyze.weeks import IsoWeek
+from groww_pulse.analyze.weeks import IsoWeek, last_complete_week
 from groww_pulse.compose.pipeline import (
     NO_TAXONOMY,
     ComposeError,
@@ -65,6 +65,7 @@ from groww_pulse.privacy.audit import Finding, audit_database, audit_fixtures, a
 from groww_pulse.publish.index import update_index
 from groww_pulse.publish.mcp_client import PublishError, Target
 from groww_pulse.publish.pipeline import PublishReport, check_config, publish_week
+from groww_pulse.publish.site import publish_site
 from groww_pulse.runlog import Session, duration
 from groww_pulse.site import SiteError, render_site, site_data
 from groww_pulse.store.analysis import active_taxonomy, theme_counts
@@ -664,10 +665,21 @@ def dashboard(ctx: typer.Context) -> None:
 
 
 @app.command()
-def site(ctx: typer.Context) -> None:
+def site(
+    ctx: typer.Context,
+    online: Annotated[
+        bool, typer.Option("--publish", help="Also push it to [publish] site_repo (public).")
+    ] = False,
+) -> None:
     """Write out/site.html: the interactive dashboard, as one file to put online."""
     try:
-        path = _write_site(_settings(ctx))
+        settings = _settings(ctx)
+        if online:
+            if not (settings.publish and settings.publish.site_repo):
+                _fail("Set site_repo under [publish] in settings.toml first.")
+            typer.echo(_publish_site(settings))
+            return
+        path = _write_site(settings)
     except (*AnalysisErrors, SiteError, OSError, sqlite3.Error) as exc:
         _fail(str(exc))
     typer.echo(f"Wrote {path}. It holds review text: publish it, but don't commit it.")
@@ -683,6 +695,15 @@ def _write_site(settings: Settings) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(path, page)
     return path
+
+
+def _publish_site(settings: Settings) -> str:
+    """Rebuild the page and push it to the repo that hosts it. Returns what happened."""
+    page = _write_site(settings)
+    clone = settings.paths.db_path.parent / "site-repo"
+    week = last_complete_week(_today(settings)).label
+    changed = publish_site(page, settings.publish.site_repo, clone, week)
+    return "Web page: updated online." if changed else "Web page: already up to date."
 
 
 def _write_dashboard(settings: Settings) -> Path:
@@ -757,6 +778,15 @@ def run(
             typer.echo(f"Dashboard: {_write_dashboard(settings)}")
         except (*AnalysisErrors, OSError, sqlite3.Error) as exc:  # never fails a finished run
             typer.echo(f"Warning: the dashboard wasn't updated: {exc}", err=True)
+        if settings.publish and settings.publish.site_repo:
+            try:
+                typer.echo(_publish_site(settings))
+            except (*AnalysisErrors, SiteError, OSError, sqlite3.Error) as exc:
+                typer.echo(
+                    f"Warning: the web page wasn't updated: {exc} "
+                    "Run `pulse site --publish` to try again.",
+                    err=True,
+                )
     typer.echo(_summary(session, label, outcome, time.monotonic() - began))
 
 

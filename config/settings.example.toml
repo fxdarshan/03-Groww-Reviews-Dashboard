@@ -58,3 +58,4 @@ db_path = "data/pulse.db"
 draft_recipient = "you+pulse@example.com"   # the alias the Gmail draft is addressed to
 # drive_folder_id = ""                      # optional Google Drive folder for the weekly docs
 # index_doc = true                          # keep one doc linking to every week's pulse
+# site_repo = "https://github.com/you/your-page-repo"   # update the public web dashboard after each run

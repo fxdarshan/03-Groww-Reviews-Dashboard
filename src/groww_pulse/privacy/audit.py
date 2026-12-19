@@ -50,6 +50,15 @@ def audit_database(conn: sqlite3.Connection) -> tuple[int, list[Finding]]:
     return checked, findings
 
 
+def audit_file(path: Path) -> Finding | None:
+    """Lint one output file, leaving out the links that are our own."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if path.name in _OWN_DOC_LINK:
+        text = _OWN_DOC_LINK[path.name].sub("", text)
+    kinds = Counter(h.kind for h in lint(text))
+    return Finding(path.as_posix(), kinds) if kinds else None
+
+
 def audit_outputs(out_dir: Path) -> tuple[int, list[Finding]]:
     """Lint every text output file under `out_dir`. Returns (files checked, findings)."""
     if not out_dir.is_dir():
@@ -60,12 +69,9 @@ def audit_outputs(out_dir: Path) -> tuple[int, list[Finding]]:
         if not path.is_file() or path.suffix.lower() not in OUTPUT_SUFFIXES:
             continue
         checked += 1
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if path.name in _OWN_DOC_LINK:
-            text = _OWN_DOC_LINK[path.name].sub("", text)
-        kinds = Counter(h.kind for h in lint(text))
-        if kinds:
-            findings.append(Finding(path.as_posix(), kinds))
+        finding = audit_file(path)
+        if finding:
+            findings.append(finding)
     return checked, findings
 
 

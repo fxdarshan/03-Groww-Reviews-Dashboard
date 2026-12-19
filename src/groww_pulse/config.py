@@ -163,6 +163,7 @@ class PublishSettings(_Strict):
     draft_recipient: str = Field(min_length=3, pattern=r"^[^@\s]+@[^@\s]+$")
     drive_folder_id: str | None = None
     index_doc: bool = False  # keep one doc linking to every week's pulse
+    site_repo: str | None = Field(default=None, min_length=1)  # repo that hosts the web page
 
 
 class Settings(_Strict):
